@@ -9,7 +9,7 @@ import PluginMediaDetail from "./PluginMediaDetail";
 import { Notice, type OpenMedia } from "./BrowsePages";
 import { useStore } from "../store";
 import { useAssetUrls } from './MediaCards';
-import { readMetadata } from './metadataCache';
+import { readMetadata, readMetadataSWR } from './metadataCache';
 
 type QueueItem = { plugin: InstalledPlugin; item: MediaItem };
 type SourcePage = { method: string; args: Record<string, unknown>; cursor?: string; done: boolean; seen: Set<string> };
@@ -62,7 +62,7 @@ function HomePlayback({ open, manage, settings, active = true }: { open: OpenMed
           const method = plugin.methods.includes("feed.list") ? "feed.list" : plugin.methods.includes("home.getSections") ? "home.getSections" : "catalog.list";
           const args: Record<string, unknown> = {};
           if (method === "catalog.list") {
-            const categories = await request<Category[]>("call", { id, method: "catalog.getCategories", args: {} });
+            const categories = await readMetadataSWR<Category[]>(plugin, "catalog.getCategories", {});
             const category = shuffle(categories)[0];
             args.categoryId = category?.children?.[0]?.id || category?.id;
             if (!args.categoryId) { if (epoch === generation.current) pages.current.set(id, { method, args, done: true, seen: new Set() }); return []; }
@@ -70,7 +70,10 @@ function HomePlayback({ open, manage, settings, active = true }: { open: OpenMed
           state = { method, args, done: false, seen: new Set() };
         }
         if (epoch !== generation.current) return [];
-        const result = await request<Page<MediaItem> | Page<Section>>("call", { id, method: state.method, args: { ...state.args, cursor: state.cursor, limit: 20 } });
+        const callArgs = { ...state.args, cursor: state.cursor, limit: 20 };
+        const result = !state.cursor
+          ? await readMetadataSWR<Page<MediaItem> | Page<Section>>(plugin, state.method, callArgs)
+          : await request<Page<MediaItem> | Page<Section>>("call", { id, method: state.method, args: callArgs });
         if (epoch !== generation.current) return [];
         if (state.cursor) state.seen.add(state.cursor);
         state.done = !result.next || state.seen.has(result.next);

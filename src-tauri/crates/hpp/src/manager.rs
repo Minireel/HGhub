@@ -660,6 +660,9 @@ impl PluginManager {
         self.save().await?;
         Ok(info)
     }
+    pub(crate) fn root(&self) -> &std::path::Path {
+        &self.root
+    }
     pub async fn remove(&self, id: &str) -> Result<()> {
         let _mutation = self.mutation.lock().await;
         let p = self.get(id).await?;
@@ -671,6 +674,7 @@ impl PluginManager {
             self.sessions.release_plugin(id);
         }
         self.plugins.write().await.remove(id);
+        self.sessions.remove_plugin_image_cache(&self.root, id).await;
         self.save().await?;
         // The ID was validated on import/load; resolved target must remain an immediate child.
         let target = self.root.join(id).canonicalize()?;

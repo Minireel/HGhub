@@ -295,6 +295,16 @@ impl Network {
             _ => Err(PluginError::invalid("未知 Cookie 操作")),
         }
     }
+    pub fn has_credentials_for(&self, url: &Url) -> bool {
+        let jars = self.jar.lock().unwrap();
+        if jars
+            .web_logins
+            .contains_key(&url.origin().ascii_serialization())
+        {
+            return true;
+        }
+        jars.ordinary.iter().any(|c| Self::matches(c, url))
+    }
     fn request_cookies(&self, url: &Url, attach: bool) -> (Option<String>, String) {
         let jars = self.jar.lock().unwrap();
         let session = jars.web_logins.get(&url.origin().ascii_serialization());

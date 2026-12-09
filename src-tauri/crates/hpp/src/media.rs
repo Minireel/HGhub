@@ -27,10 +27,13 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const MAX_RESOURCE: usize = 8 * 1024 * 1024;
+const IMAGE_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
+const IMAGE_BODY_TIMEOUT: Duration = Duration::from_secs(10);
 static MEDIA_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
     once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
 static IMAGE_TRANSFERS: once_cell::sync::Lazy<Arc<tokio::sync::Semaphore>> =
-    once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(2)));
+    once_cell::sync::Lazy::new(|| Arc::new(tokio::sync::Semaphore::new(6)));
+mod image_cache;
 mod preload;
 mod refresh;
 mod subtitles;
@@ -38,11 +41,13 @@ mod subtitles;
 pub struct MediaSessions {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     base: tokio::sync::OnceCell<String>,
+    image_base: tokio::sync::OnceCell<String>,
     shutdown: CancellationToken,
     preload_gate: tokio::sync::Mutex<()>,
     foreground: Arc<AtomicUsize>,
     refreshing: Mutex<HashMap<String, tokio::sync::watch::Sender<Option<Result<PreparedMedia>>>>>,
     refresh_waiters: Mutex<HashMap<String, CancellationToken>>,
+    image_cache: image_cache::ImageCache,
 }
 struct Foreground(Arc<AtomicUsize>);
 impl Drop for Foreground {
@@ -134,6 +139,7 @@ impl MediaSessions {
         }
     }
     pub fn release_plugin(&self, id: &str) {
+        self.image_cache.release_plugin(id);
         self.sessions.lock().unwrap().retain(|_, s| {
             if s.providers.contains_key(id) {
                 s.cancel.cancel();
@@ -142,6 +148,9 @@ impl MediaSessions {
                 true
             }
         });
+    }
+    pub(crate) async fn remove_plugin_image_cache(&self, root: &std::path::Path, id: &str) {
+        self.image_cache.remove_plugin_disk(root, id).await;
     }
     pub fn release(&self, id: &str) {
         if let Some(s) = self.sessions.lock().unwrap().remove(id) {
@@ -162,6 +171,42 @@ impl MediaSessions {
                     .route(
                         "/hpp/:session/:resource",
                         get(serve_resource).head(serve_resource).options(preflight),
+                    )
+                    .with_state(weak);
+                tokio::spawn(async move {
+                    let _ = axum::serve(listener, router)
+                        .with_graceful_shutdown(shutdown.cancelled_owned())
+                        .await;
+                });
+                Ok::<_, PluginError>(base)
+            })
+            .await
+            .cloned()
+    }
+    /// Dedicated loopback listener for cover/image assets so browser HTTP/1.1 per-origin
+    /// connection limits (6 sockets/host:port) cannot let slow covers block media playback.
+    pub async fn start_images(manager: &Arc<PluginManager>) -> Result<String> {
+        let weak = Arc::downgrade(manager);
+        let shutdown = manager.sessions.shutdown.clone();
+        manager
+            .sessions
+            .image_base
+            .get_or_try_init(|| async move {
+                let listener =
+                    tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
+                let base = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
+                let router = Router::new()
+                    .route(
+                        "/hpp/img/:plugin/:hash",
+                        get(image_cache::serve_cached_image)
+                            .head(image_cache::serve_cached_image)
+                            .options(preflight),
+                    )
+                    .route(
+                        "/hpp/:session/:resource",
+                        get(serve_image_resource)
+                            .head(serve_image_resource)
+                            .options(preflight),
                     )
                     .with_state(weak);
                 tokio::spawn(async move {
@@ -293,15 +338,11 @@ impl PluginManager {
         if assets.len() > 200 {
             return Err(PluginError::invalid("图片批次过大"));
         }
-        let base = MediaSessions::start(self).await?;
+        let base = MediaSessions::start_images(self).await?;
         let meta = self.meta(plugin_id).await?;
-        let providers = BTreeMap::from([(
-            plugin_id.into(),
-            (
-                self.network(plugin_id).await?,
-                self.revision(plugin_id).await?,
-            ),
-        )]);
+        let network = self.network(plugin_id).await?;
+        let revision = self.revision(plugin_id).await?;
+        let providers = BTreeMap::from([(plugin_id.into(), (network.clone(), revision.clone()))]);
         let session = Arc::new(Session {
             version: 0,
             refresh_input: None,
@@ -315,6 +356,7 @@ impl PluginManager {
         });
         let id = uuid::Uuid::new_v4().to_string();
         let mut urls = vec![];
+        let mut has_private = false;
         for asset in assets {
             let asset = crate::model::resource(asset, meta.allow_insecure_http)?;
             let mut asset = if let Some(url) = asset.as_str() {
@@ -323,19 +365,32 @@ impl PluginManager {
                 asset
             };
             asset["transforms"] = json!({"image":asset["transform"]});
-            let index = session.register(resource(
+            let res = resource(
                 plugin_id,
                 &asset,
                 effective_headers(&meta, &asset["headers"])?,
                 "image",
-            )?)?;
-            urls.push(format!("{base}/hpp/{id}/{index}"));
+            )?;
+            if let Some(hash) = self.sessions.image_cache.register(
+                plugin_id,
+                res.clone(),
+                network.clone(),
+                revision.clone(),
+            ) {
+                urls.push(format!("{base}/hpp/img/{plugin_id}/{hash}"));
+            } else {
+                has_private = true;
+                let index = session.register(res)?;
+                urls.push(format!("{base}/hpp/{id}/{index}"));
+            }
         }
-        let mut all = self.sessions.sessions.lock().unwrap();
-        if all.len() >= 64 {
-            return Err(PluginError::new("RATE_LIMITED", "媒体会话数量超限"));
+        if has_private {
+            let mut all = self.sessions.sessions.lock().unwrap();
+            if all.len() >= 64 {
+                return Err(PluginError::new("RATE_LIMITED", "媒体会话数量超限"));
+            }
+            all.insert(id.clone(), session);
         }
-        all.insert(id.clone(), session);
         Ok(json!({"sessionId":id,"urls":urls}))
     }
     pub async fn prepare_media(
@@ -748,6 +803,26 @@ async fn serve_resource(
     method: Method,
     headers: HeaderMap,
 ) -> Response<Body> {
+    serve_resource_inner(weak, id, index, query, method, headers, false).await
+}
+async fn serve_image_resource(
+    State(weak): State<Weak<PluginManager>>,
+    Path((id, index)): Path<(String, usize)>,
+    Query(query): Query<HashMap<String, String>>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response<Body> {
+    serve_resource_inner(weak, id, index, query, method, headers, true).await
+}
+async fn serve_resource_inner(
+    weak: Weak<PluginManager>,
+    id: String,
+    index: usize,
+    query: HashMap<String, String>,
+    method: Method,
+    headers: HeaderMap,
+    image_only: bool,
+) -> Response<Body> {
     let result = async {
         let manager = weak.upgrade().ok_or_else(PluginError::cancelled)?;
         let session = manager
@@ -794,6 +869,9 @@ async fn serve_resource(
             .get(index)
             .cloned()
             .ok_or_else(|| PluginError::new("NOT_FOUND", "媒体资源不存在"))?;
+        if image_only && resource.kind != "image" {
+            return Err(PluginError::new("NOT_FOUND", "图片资源不存在"));
+        }
         let (gate, foreground) = if resource.kind == "image" {
             (&*IMAGE_TRANSFERS, None)
         } else {
@@ -805,9 +883,19 @@ async fn serve_resource(
             }
             (&*MEDIA_TRANSFERS, Some(Foreground(manager.sessions.foreground.clone())))
         };
-        let permit = tokio::select! {
-            _ = session.cancel.cancelled() => return Err(PluginError::cancelled()),
-            value = gate.clone().acquire_owned() => value.map_err(|_| PluginError::cancelled())?,
+        let permit = if resource.kind == "image" {
+            tokio::select! {
+                _ = session.cancel.cancelled() => return Err(PluginError::cancelled()),
+                value = tokio::time::timeout(IMAGE_BODY_TIMEOUT, gate.clone().acquire_owned()) => {
+                    value.map_err(|_| PluginError::timeout())?
+                        .map_err(|_| PluginError::cancelled())?
+                }
+            }
+        } else {
+            tokio::select! {
+                _ = session.cancel.cancelled() => return Err(PluginError::cancelled()),
+                value = gate.clone().acquire_owned() => value.map_err(|_| PluginError::cancelled())?,
+            }
         };
         let response = proxy(&manager, &session, &id, resource, method, headers).await?;
         let (parts, body) = response.into_parts();
@@ -871,8 +959,14 @@ async fn proxy_upstream(
             }
         }
     }
+    let is_image = r.kind == "image";
+    let header_timeout = if is_image {
+        IMAGE_HEADER_TIMEOUT
+    } else {
+        Duration::from_secs(20)
+    };
     let upstream = tokio::time::timeout(
-        Duration::from_secs(20),
+        header_timeout,
         network.request(
             &r.url,
             if buffered {
@@ -917,6 +1011,35 @@ async fn proxy_upstream(
         let stream = upstream.bytes_stream();
         let body = if method == Method::HEAD {
             Body::empty()
+        } else if is_image {
+            let deadline = tokio::time::Instant::now() + IMAGE_BODY_TIMEOUT;
+            let timed = futures_util::stream::unfold(
+                (stream, deadline, cancel, false),
+                |(mut s, deadline, cancel, done)| async move {
+                    if done {
+                        return None;
+                    }
+                    tokio::select! {
+                        _ = cancel.cancelled() => None,
+                        res = tokio::time::timeout_at(deadline, s.next()) => match res {
+                            Ok(Some(Ok(chunk))) => Some((Ok::<_, std::io::Error>(chunk), (s, deadline, cancel, false))),
+                            Ok(Some(Err(err))) => Some((
+                                Err(std::io::Error::new(std::io::ErrorKind::Other, err)),
+                                (s, deadline, cancel, true),
+                            )),
+                            Ok(None) => None,
+                            Err(_) => Some((
+                                Err(std::io::Error::new(
+                                    std::io::ErrorKind::TimedOut,
+                                    "image body timeout",
+                                )),
+                                (s, deadline, cancel, true),
+                            )),
+                        }
+                    }
+                },
+            );
+            Body::from_stream(timed)
         } else {
             Body::from_stream(stream.take_until(cancel.cancelled_owned()))
         };
@@ -924,8 +1047,18 @@ async fn proxy_upstream(
     }
     let mut upstream = upstream;
     let mut data = vec![];
+    let image_deadline = is_image.then(|| tokio::time::Instant::now() + IMAGE_BODY_TIMEOUT);
     loop {
-        let chunk = tokio::select! {_=session.cancel.cancelled()=>return Err(PluginError::cancelled()),v=tokio::time::timeout(Duration::from_secs(20),upstream.chunk())=>v.map_err(|_|PluginError::timeout())?.map_err(|_|PluginError::new("NETWORK","媒体读取失败"))?};
+        let chunk = tokio::select! {
+            _ = session.cancel.cancelled() => return Err(PluginError::cancelled()),
+            v = async {
+                if let Some(deadline) = image_deadline {
+                    tokio::time::timeout_at(deadline, upstream.chunk()).await
+                } else {
+                    tokio::time::timeout(Duration::from_secs(20), upstream.chunk()).await
+                }
+            } => v.map_err(|_| PluginError::timeout())?.map_err(|_| PluginError::new("NETWORK", "媒体读取失败"))?
+        };
         let Some(chunk) = chunk else {
             break;
         };

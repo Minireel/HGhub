@@ -22,7 +22,7 @@ import { registerBackHandler } from "../back";
 import { setMobileOrientation } from "../orientation";
 import { isMobile } from "../environment";
 import MediaDetailSheet from "./MediaDetailSheet";
-import { peekMetadata, storeMetadata } from './metadataCache';
+import { getMetadataCacheGeneration, peekMetadata, storeMetadata } from './metadataCache';
 
 /** Only explicit season/episode identities can suggest alignment. Never infer from index. */
 export function alignedEpisode(previous: Episode, episodes: Episode[]) {
@@ -100,29 +100,91 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const canPlay = plugin.enabled && ["ready", "unloaded"].includes(plugin.status);
   const progress = useMemo(() => pluginProgressReporter(plugin.meta.id, mediaId, plugin.methods.includes("progress.report")), [plugin.meta.id, mediaId, plugin.revision]);
   useEffect(() => () => progress.pause(), [progress]);
-  const save = async () => {
+  const currentEntryKey = libraryKey(plugin.meta.id, mediaId);
+  const entrySavedKey = useRef<string>(entry ? currentEntryKey : "");
+  useEffect(() => {
+    entrySavedKey.current = entry ? currentEntryKey : "";
+  }, [entry, currentEntryKey]);
+  const save = async (tick = false) => {
     const c = current.current, d = detailRef.current, seconds = position.current;
     if (!c || !d) return;
-    await pluginCommand("library.put", { pluginId: plugin.meta.id, item: d });
-    await pluginCommand("library.progress.set", { pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id, positionSec: seconds, durationSec: c.ep.durationSec });
-    await latestHost.current.refreshLibrary();
+    const skippedPut = tick && entrySavedKey.current === currentEntryKey;
+    if (!skippedPut) {
+      await pluginCommand("library.put", { pluginId: plugin.meta.id, item: d });
+      entrySavedKey.current = currentEntryKey;
+    }
+    try {
+      await pluginCommand("library.progress.set", { pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id, positionSec: seconds, durationSec: c.ep.durationSec });
+    } catch (err) {
+      if (!skippedPut) throw err;
+      await pluginCommand("library.put", { pluginId: plugin.meta.id, item: d });
+      entrySavedKey.current = currentEntryKey;
+      await pluginCommand("library.progress.set", { pluginId: plugin.meta.id, mediaId, playlistId: c.playlistId, episodeId: c.ep.id, positionSec: seconds, durationSec: c.ep.durationSec });
+    }
+    if (!tick) {
+      await latestHost.current.refreshLibrary();
+    }
   };
   const saveRef = useRef(save); saveRef.current = save;
-  useEffect(() => { if (detail) storeMetadata(plugin, 'media.getDetail', { id: mediaId }, detail); }, [detail]);
+  useEffect(() => {
+    const flushOnHide = () => {
+      if (document.hidden && current.current && detailRef.current) {
+        void saveRef.current(false).then(() => pluginCommand("library.flush", {})).catch(() => {});
+      }
+    };
+    const flushOnUnload = () => {
+      if (current.current && detailRef.current) {
+        void pluginCommand("library.flush", {}).catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", flushOnHide);
+    window.addEventListener("pagehide", flushOnUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", flushOnHide);
+      window.removeEventListener("pagehide", flushOnUnload);
+    };
+  }, []);
+  const detailGenRef = useRef(getMetadataCacheGeneration());
   useEffect(() => {
     if (!needsDetail) return;
     let live = true;
-    void metadataRequest.read<MediaDetail>(plugin, 'media.getDetail', { id: mediaId }, detailRound > 0).then(d => {
+    const reqGen = getMetadataCacheGeneration();
+    detailGenRef.current = reqGen;
+    const applyDetail = (d: MediaDetail, isRevalidate = false) => {
       if (!live) return;
-      setDetail(d);
+      setDetail(prev => {
+        if (!isRevalidate || !prev) return d;
+        return {
+          ...d,
+          playlists: d.playlists.map(nextList => {
+            const oldList = prev.playlists.find(p => p.id === nextList.id);
+            if (!oldList || oldList.episodes.length <= nextList.episodes.length) return nextList;
+            const seen = new Set(nextList.episodes.map(ep => ep.id));
+            const extra = oldList.episodes.filter(ep => !seen.has(ep.id));
+            return extra.length
+              ? { ...nextList, episodes: [...nextList.episodes, ...extra], next: oldList.next }
+              : nextList;
+          }),
+        };
+      });
       const liveList = d.playlists.find(p => p.episodes.some(ep => ep.id === current.current?.ep.id));
       const chosenList = liveList || d.playlists.find(p => p.id === entry?.lastProgress?.playlistId) || d.playlists[0];
-      setPlaylist(chosenList?.id || "");
+      if (isRevalidate) {
+        setPlaylist(cur => (cur && d.playlists.some(p => p.id === cur)) ? cur : (chosenList?.id || ""));
+      } else {
+        setPlaylist(chosenList?.id || "");
+      }
       if (liveList && current.current) {
         const liveEpisode = liveList.episodes.find(ep => ep.id === current.current!.ep.id)!;
         current.current = { ep: liveEpisode, playlistId: liveList.id }; setEpisode(liveEpisode);
       }
-      if (entry?.tracking) void host.put(plugin.meta.id, d).catch(e => setError(pluginError(e)));
+    };
+    void metadataRequest.readSWR<MediaDetail>(plugin, 'media.getDetail', { id: mediaId }, d => {
+      applyDetail(d, true);
+      if (live && entry?.tracking) void host.put(plugin.meta.id, d).catch(() => {});
+    }, detailRound > 0).then(d => {
+      applyDetail(d, false);
+      if (live && entry?.tracking) void host.put(plugin.meta.id, d).catch(e => setError(pluginError(e)));
     }).catch(e => { if (live && e?.code !== 'CANCELLED') setError(pluginError(e)); });
     return () => { live = false; };
   }, [plugin.meta.id, plugin.revision, mediaId, metadataRequest, needsDetail, detailRound]);
@@ -281,7 +343,12 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     if (!currentList?.next) return; setBusy(true);
     try {
       const result = await metadataRequest.read<Page<Episode>>(plugin, 'media.listEpisodes', { mediaId, playlistId: playlist, cursor: currentList.next, limit: 100 });
-      setDetail(d => d ? { ...d, playlists: d.playlists.map(p => p.id === playlist ? { ...p, episodes: [...p.episodes, ...result.items.filter(e => !p.episodes.some(old => old.id === e.id))], next: result.next } : p) } : d);
+      setDetail(d => {
+        if (!d) return d;
+        const next = { ...d, playlists: d.playlists.map(p => p.id === playlist ? { ...p, episodes: [...p.episodes, ...result.items.filter(e => !p.episodes.some(old => old.id === e.id))], next: result.next } : p) };
+        storeMetadata(plugin, 'media.getDetail', { id: mediaId }, next, detailGenRef.current);
+        return next;
+      });
     } catch (e) { setError(pluginError(e)); } finally { setBusy(false); }
   };
   const chooseList = (id: string) => {
@@ -302,10 +369,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       if (pagePending.current === JSON.stringify([listId, cursor])) return;
       pagePending.current = JSON.stringify([listId, cursor]);
       void metadataRequest.read<Page<Episode>>(plugin, 'media.listEpisodes', { mediaId, playlistId: listId, cursor, limit: 100 }).then(page => {
-        setDetail(d => d && ({ ...d, playlists: d.playlists.map(p => p.id !== listId || p.next !== cursor ? p : {
-          ...p, next: page.next === cursor ? null : page.next,
-          episodes: [...p.episodes, ...page.items.filter(e => !p.episodes.some(old => old.id === e.id))],
-        }) }));
+        setDetail(d => {
+          if (!d) return d;
+          const next = { ...d, playlists: d.playlists.map(p => p.id !== listId || p.next !== cursor ? p : {
+            ...p, next: page.next === cursor ? null : page.next,
+            episodes: [...p.episodes, ...page.items.filter(e => !p.episodes.some(old => old.id === e.id))],
+          }) };
+          storeMetadata(plugin, 'media.getDetail', { id: mediaId }, next, detailGenRef.current);
+          return next;
+        });
       }).catch(() => {});
       return;
     }
@@ -391,7 +463,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       onPreviousEpisode={!busy&&previousEpisode&&!previousEpisode.locked?()=>void advanceEpisode(-1):undefined}
       onNextEpisode={!busy&&((nextEpisode&&!nextEpisode.locked)||(!nextEpisode&&currentList?.next&&plugin.methods.includes('media.listEpisodes')))?()=>void advanceEpisode(1):undefined}
       panels={{detail:detailPanel,episodes:episodesPanel,playback:playbackPanel,comments:plugin.methods.includes("comments.list")?<CommentsPanel embedded plugin={plugin} mediaId={mediaId} episodeId={current.current?.ep.id}/>:undefined}}
-      onPosition={(t,duration)=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;position.current=t;durationRef.current=duration||0;progress.update(t,duration);prepareNext();if(Date.now()-lastSave.current>5000){lastSave.current=Date.now();void save().catch(e=>setError(pluginError(e)));}}}
+      onPosition={(t,duration)=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;position.current=t;durationRef.current=duration||0;progress.update(t,duration);prepareNext();if(Date.now()-lastSave.current>5000){lastSave.current=Date.now();void save(true).catch(e=>setError(pluginError(e)));}}}
       onBuffer={seconds=>{bufferAhead.current=seconds;prepareNext();}}
       onWaiting={()=>{playing.current=false;prefetch.stopWarm();}}
       onPlaying={()=>{if(transitioning.current || (media?.sessionId!==session.current?.sessionId || media?.version!==session.current?.version))return;playing.current=true;progress.playing();prepareNext();}}

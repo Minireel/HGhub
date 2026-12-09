@@ -7,18 +7,32 @@ import { usePluginRequests } from "./usePluginRequests";
 export function usePagedPlugin<T extends { id: string }>({ plugin, method, args = {}, limit = 40, enabled = true }: {
   plugin: InstalledPlugin; method: string; args?: Record<string, unknown>; limit?: number; enabled?: boolean;
 }) {
-  const request = usePluginRequests(), epoch = useRef(0), lock = useRef(false), consumed = useRef(new Set<string>());
+  const request = usePluginRequests(), epoch = useRef(0), lock = useRef(false), consumed = useRef(new Set<string>()), paginated = useRef(false);
   const current = useRef<Page<T> | null>(null), failed = useRef<string | undefined>(undefined);
   const [page, setPage] = useState<Page<T> | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(""), [warning, setWarning] = useState("");
   const key = JSON.stringify([plugin.meta.id, plugin.revision, method, args, limit, enabled]);
   const load = async (cursor?: string, refresh = false) => {
     if (!enabled || lock.current || cursor !== undefined && consumed.current.has(cursor)) return;
     lock.current = true; const n = epoch.current;
+    if (cursor !== undefined) paginated.current = true; else paginated.current = false;
     failed.current = cursor; setBusy(true); setError(""); setWarning("");
     try {
-      const result = ['catalog.list', 'home.getSections', 'home.listSection'].includes(method)
-        ? await request.read<Page<T>>(plugin, method, { ...args, cursor, limit }, refresh)
-        : await request<Page<T>>("call", { id: plugin.meta.id, method, args: { ...args, cursor, limit } });
+      const cacheable = ['catalog.list', 'home.getSections', 'home.listSection'].includes(method);
+      const applyFresh = (fresh: Page<T>) => {
+        if (n !== epoch.current || cursor !== undefined || paginated.current || consumed.current.size > 0) return;
+        const items: T[] = [];
+        const ids = new Set<string>();
+        for (const item of fresh.items) {
+          if (!ids.has(item.id)) { ids.add(item.id); items.push(item); }
+        }
+        current.current = { ...fresh, items };
+        setPage(current.current);
+      };
+      const result = cacheable && cursor === undefined
+        ? await request.readSWR<Page<T>>(plugin, method, { ...args, cursor, limit }, applyFresh, refresh)
+        : cacheable
+          ? await request.read<Page<T>>(plugin, method, { ...args, cursor, limit }, refresh)
+          : await request<Page<T>>("call", { id: plugin.meta.id, method, args: { ...args, cursor, limit } });
       if (n !== epoch.current) return;
       if (cursor === undefined) consumed.current.clear(); else consumed.current.add(cursor);
       const oldItems = cursor === undefined ? [] : current.current?.items || [], ids = new Set(oldItems.map(i => i.id));
@@ -30,7 +44,7 @@ export function usePagedPlugin<T extends { id: string }>({ plugin, method, args 
     finally { if (n === epoch.current) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => {
-    epoch.current++; lock.current = false; consumed.current.clear(); current.current = null;
+    epoch.current++; lock.current = false; consumed.current.clear(); paginated.current = false; current.current = null;
     setPage(null); setError(""); setWarning(""); setBusy(false);
     if (enabled) void load();
     return () => { epoch.current++; lock.current = false; request.cancelAll(); };

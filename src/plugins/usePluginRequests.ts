@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { pluginCommand, releaseMedia, type InstalledPlugin } from "./client";
-import { readMetadata } from './metadataCache';
+import { readMetadata, readMetadataSWR } from './metadataCache';
 
 /** Own requests for the lifetime of a view, including requests omitting ctx.signal. */
 export function usePluginRequests() {
@@ -40,5 +40,14 @@ export function usePluginRequests() {
     if (!mounted.current || generation.current !== epoch) throw { code: 'CANCELLED', message: '请求已取消' };
     return value;
   }, []);
-  return Object.assign(request, { cancelAll, read });
+  const readSWR = useCallback(async <T,>(plugin: InstalledPlugin, method: string, args: Record<string, unknown>, onUpdate?: (fresh: T) => void, refresh = false): Promise<T> => {
+    const epoch = generation.current;
+    if (!mounted.current) throw { code: 'CANCELLED', message: '页面已关闭' };
+    const value = await readMetadataSWR<T>(plugin, method, args, fresh => {
+      if (mounted.current && generation.current === epoch) onUpdate?.(fresh);
+    }, refresh);
+    if (!mounted.current || generation.current !== epoch) throw { code: 'CANCELLED', message: '请求已取消' };
+    return value;
+  }, []);
+  return Object.assign(request, { cancelAll, read, readSWR });
 }

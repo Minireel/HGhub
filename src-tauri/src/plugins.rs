@@ -80,6 +80,11 @@ impl PluginHost {
             ready: Default::default(),
         }
     }
+    pub fn flush(&self) {
+        if let Some(manager) = self.ready.get() {
+            let _ = manager.library.flush();
+        }
+    }
 }
 
 #[tauri::command]

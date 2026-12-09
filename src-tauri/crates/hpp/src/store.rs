@@ -57,22 +57,37 @@ impl Store {
             .data
             .lock()
             .map_err(|_| PluginError::internal("存储锁不可用"))?;
-        let mut next = lock.clone();
-        next.retain(|_, e| e.expires.is_none_or(|t| t > now()));
-        let mut modified = false;
-        let result = match op {
+        let current = now();
+        // Zero-copy read fast path: borrow lock directly without cloning entire store.
+        match op {
             "get" => {
                 let mut result = BTreeMap::new();
-                result.insert("found".into(), Transfer::Bool(next.contains_key(key)));
-                if let Some(e) = next.get(key) {
+                if let Some(e) = lock
+                    .get(key)
+                    .filter(|e| e.expires.is_none_or(|t| t > current))
+                {
+                    result.insert("found".into(), Transfer::Bool(true));
                     result.insert("value".into(), e.value.clone());
+                } else {
+                    result.insert("found".into(), Transfer::Bool(false));
                 }
-                Transfer::Object(result)
+                return Ok(Transfer::Object(result));
             }
-            "keys" => Transfer::from_json(serde_json::json!(next
-                .keys()
-                .filter(|s| s.starts_with(args["prefix"].as_str().unwrap_or("")))
-                .collect::<Vec<_>>())),
+            "keys" => {
+                let prefix = args["prefix"].as_str().unwrap_or("");
+                return Ok(Transfer::from_json(serde_json::json!(lock
+                    .iter()
+                    .filter(|(s, e)| {
+                        s.starts_with(prefix) && e.expires.is_none_or(|t| t > current)
+                    })
+                    .map(|(s, _)| s)
+                    .collect::<Vec<_>>())));
+            }
+            _ => {}
+        }
+        let mut next = lock.clone();
+        next.retain(|_, e| e.expires.is_none_or(|t| t > current));
+        let result = match op {
             "set" => {
                 let value = p
                     .field("value")
@@ -103,28 +118,23 @@ impl Store {
                 if usage > 5 * 1024 * 1024 {
                     return Err(PluginError::new("STORAGE_FULL", "插件持久存储已满"));
                 }
-                modified = true;
                 Transfer::Null
             }
             "delete" => {
                 next.remove(key);
-                modified = true;
                 Transfer::Null
             }
             "clear" => {
                 next.clear();
-                modified = true;
                 Transfer::Null
             }
             _ => return Err(PluginError::invalid("未知存储操作")),
         };
-        if modified {
-            atomic_write(
-                &self.path,
-                &serde_json::to_vec(&next).map_err(|_| PluginError::internal("无法序列化存储"))?,
-            )?;
-            *lock = next;
-        }
+        atomic_write(
+            &self.path,
+            &serde_json::to_vec(&next).map_err(|_| PluginError::internal("无法序列化存储"))?,
+        )?;
+        *lock = next;
         Ok(result)
     }
 }
