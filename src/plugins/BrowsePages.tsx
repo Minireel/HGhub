@@ -1,4 +1,5 @@
 import { isMobile } from "../environment";
+import { useStore } from "../store";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useHost } from "./HostContext";
 import { pluginError, type InstalledPlugin } from "./client";
@@ -49,6 +50,32 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
   const [tagId, setTagId] = useState("");
   const [editingSource, setEditingSource] = useState<{ id: string; name: string } | null>(null);
   const closeTagEditor = useCallback(() => setEditingSource(null), []);
+  const {setCardColumns}=useStore(),scroll=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(isMobile)return;
+    const el=scroll.current!;
+    let accumulated=0,lastWheel=0;
+    const wheel=(event:WheelEvent)=>{
+      const list=(event.target as Element).closest<HTMLElement>(".hpp-cards,.hpp-preview-strip");
+      if(!event.ctrlKey||!list||!list.firstElementChild||!event.deltaY){accumulated=0;return;}
+      event.preventDefault();
+      const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?el.clientHeight:1);
+      const now=performance.now();
+      if(now-lastWheel>250||Math.sign(delta)!==Math.sign(accumulated))accumulated=0;
+      lastWheel=now;
+      accumulated+=delta;
+      if(Math.abs(accumulated)<40)return;
+      const direction=Math.sign(accumulated);
+      accumulated=0;
+      const style=getComputedStyle(list);
+      const columns=list.classList.contains("hpp-cards")
+        ?style.gridTemplateColumns.split(" ").length
+        :Math.round((list.clientWidth+parseFloat(style.columnGap))/(list.firstElementChild.getBoundingClientRect().width+parseFloat(style.columnGap)));
+      setCardColumns(current=>Math.max(4,Math.min(8,(current||columns)+direction)));
+    };
+    el.addEventListener("wheel",wheel,{passive:false});
+    return()=>el.removeEventListener("wheel",wheel);
+  },[setCardColumns]);
   const tag = sourceTags.find(item => item.id === tagId);
   const untagged = tagId === "untagged";
   const filtered = untagged
@@ -62,7 +89,7 @@ export function PluginCategory({open,manage,openContent}:{open:OpenMedia;manage:
       onClick={() => setTagId(item.id)}>{item.name}</button>)}
     <button type="button" aria-pressed={untagged} onClick={() => setTagId("untagged")}>未分类</button>
   </nav>
-  <CategorySourceTabs plugins={filtered} selectedId={current?.meta.id} select={setSelected}/><div className="hpp-scroll"><div className="hpp-content">
+  <CategorySourceTabs plugins={filtered} selectedId={current?.meta.id} select={setSelected}/><div ref={scroll} className="hpp-scroll"><div className="hpp-content">
     {current && <div className="source-tag-category-actions">
       {openContent && <nav className="hpp-content-entries" aria-label="其他内容">{([['recommendations','home.getSections','推荐分区'],['live','live.resolve','直播'],['articles','articles.list','图文'],['feed','feed.list','信息流']] as const).filter(([,method])=>current.methods.includes(method)).map(([kind,,label])=><button key={kind} aria-label={label+" · "+current.meta.name} onClick={()=>openContent(kind,current.meta.id)}><span className="category-entry-icon"><IGrid size={18}/></span><span><strong>{label}</strong><small>{current.meta.name}</small></span><IChevR size={16}/></button>)}</nav>}
       <button className="source-tag-category-edit" type="button" onClick={() => setEditingSource(current.meta)}>设置标签</button>
