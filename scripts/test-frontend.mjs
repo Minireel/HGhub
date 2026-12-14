@@ -202,6 +202,9 @@ export async function testFrontend({ page, browser, dispatch, base, ui, root, ou
   await mobile.getByRole("textbox",{name:"搜索所有插件"}).fill("旅行");
   await mobile.getByRole("textbox",{name:"搜索所有插件"}).press("Enter");
   await mobile.waitForFunction(()=>document.querySelectorAll(".legacy-search-poster").length===2&&[...document.querySelectorAll(".legacy-search-poster img")].every(i=>i.naturalWidth>0));
+  const firstPoster=mobile.locator(".legacy-search-poster").first();
+  const sourceLabel=await firstPoster.locator(".search-result-badges span").first().innerText();
+  assert.equal((await firstPoster.innerText()).split(sourceLabel).length-1,1,"source name appears once per result");
   await mobile.screenshot({animations:"disabled",path:join(output,"restored-mobile-search.png")});
   await mobile.setViewportSize({width:320,height:680});
   assert(await mobile.locator(".legacy-search-page").evaluate(e=>e.scrollWidth<=innerWidth));

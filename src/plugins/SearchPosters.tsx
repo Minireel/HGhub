@@ -46,7 +46,7 @@ function SourcePosters({ pluginId, posters, name, open }: { pluginId: string; po
         <div className="text-[13px] font-semibold text-on leading-snug clamp-2">{v.title}</div>
         {(v.year || v.tags?.length) && <p className="search-result-meta">{[v.year, ...(v.tags || []).slice(0, 3)].filter(Boolean).join(" · ")}</p>}
         <div className="flex items-center justify-between gap-1 mt-1">
-          <span className="text-[11px] text-mut truncate">{v.author?.name || name}{sources > 1 ? ` · ${sources} 个来源` : ""}</span>
+          {v.author?.name && <span className="text-[11px] text-mut truncate">{v.author.name}</span>}
           {v.stats?.likes !== undefined && <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-mut"><IHeartF size={10}/>{count(v.stats.likes)}</span>}
         </div>
         <div className="search-result-badges"><span>{name}{sources>1?` · ${sources} 个来源`:""}</span>{badge&&<span>{badge}</span>}</div>
