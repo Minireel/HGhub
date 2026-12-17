@@ -106,14 +106,24 @@ class Sessions:
                     headers.clear()
                 path = part.path + ("?" + part.query if part.query else "")
                 conn.request(client.command, path, headers=headers)
-                with conn.getresponse() as upstream:
-                    if upstream.status not in (200, 206, 416):
+                response = conn.getresponse()
+                playlist = ((not token and entry["format"] == "hls")
+                            or "mpegurl" in response.headers.get_content_type())
+                if playlist and response.status == 206 and "Range" in headers:
+                    # Byte offsets refer to the upstream manifest, not the rewritten one.
+                    # Opaque resource tokens can identify either a playlist or a segment.
+                    response.close()
+                    conn.close()
+                    conn.request(client.command, path)
+                    response = conn.getresponse()
+                with response as upstream:
+                    if (upstream.status not in (200, 206, 416)
+                            or (playlist and upstream.status == 206)):
                         # Drop the failed mapping when the last reader leaves.
                         with self.lock:
                             entry["failed"] = True
                         return client.reply({}, 502)
-                    if upstream.status == 200 and ("mpegurl" in upstream.headers.get_content_type()
-                                                  or (not token and entry["format"] == "hls")):
+                    if playlist and upstream.status == 200:
                         data = b""
                         if client.command != "HEAD":
                             raw = upstream.read(4194305)

@@ -47,3 +47,17 @@ python3 -m unittest discover -s tools/xtream
 ```
 
 离线测试使用虚构内容，覆盖登录、隔离、分页、交叉分类、重启后 ID、节目单和 HLS 资源作用域。
+
+### 跨设备 HLS 回归
+
+在同一测试网络的两台设备或两个独立容器上运行。服务端只在回环地址提供模拟上游，对外仅提供测试用的 Xtream 入口。
+
+```sh
+# 设备 A，传入设备 B 可以访问的本机 IPv4 地址，记下打印的 URL
+python3 tools/xtream/test_hls.py --serve <绑定地址>
+
+# 设备 B，传入上一步打印的完整 URL
+python3 tools/xtream/test_hls.py --check <服务端URL>
+```
+
+客户端依次请求主清单、带 Range 的二级清单和媒体分片，检查地址仍指向服务端，并比对完整分片及指定字节范围。测试使用固定样本检查 HTTP 传输，不要求播放器解码。完成后在设备 A 按 Ctrl+C 停止。
