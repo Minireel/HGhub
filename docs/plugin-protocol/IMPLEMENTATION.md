@@ -1,5 +1,7 @@
 # 实现进度与验证范围
 
+> 本文记录 HPP 上游实现及其历史验收。涉及旧客户端、脚本或假宿主的内容不代表本 NSH 快照包含这些工具。当前构建请看 [Windows](../../BUILD.md) 和 [Android](../../android/README.md)。
+
 本页跟踪 `main` 分支的开发版本。应用清单版本为 **0.0.11**，运行时协议为 `1.0.0-dev`。HPP 1.0 仍处于草案阶段，各项能力的实现和验证范围列在下文。
 
 本阶段以 Windows 为主。Android 已验证单文件导入、单部真实 MP4 播放和网页登录。
@@ -17,7 +19,7 @@
 
 | 层 | 实现 |
 | --- | --- |
-| 独立宿主 | `src-tauri/crates/hpp`，不依赖原短剧平台 API、凭据、媒体解密逻辑 |
+| 独立宿主 | `core/hpp`，不依赖原短剧平台 API、凭据、媒体解密逻辑 |
 | 插件管理 | 原生多文件选择、粘贴、URL 和本地/远程 manifest 勾选导入；简介与来源列表名称展示；元信息及版本校验，降级显式选择，启停、重试、移除、索引恢复 |
 | 插件更新 | 手动检查和勾选安装；updateUrl 优先、数值版本比较、来源记录持久化；预览不替换现有插件，修订变化拒绝过期更新；失败后恢复上一可用文件，保留设置与存储 |
 | 初始化 | 模块顶层求值与元信息检查共用 5 秒预算；工厂另有 5 秒总预算；两者支持 Promise/微任务、每段同步 1 秒限制及挂起超时；取消初始化停止线程；首次以空 endpoint 获取线路，选定默认线路后重建；设置和站点线路变更重建 |
@@ -55,7 +57,7 @@
 | 有限媒体预取 | 单个低优先级任务；MP4 首部 2 MiB 与尾部 512 KiB；静态 HLS 首个变体、对应音轨、续播点的两个分片及 key/map；缓存随会话隔离，单会话 16 MiB、全局保留 64 MiB、120 秒失效 |
 | 播放选择 | 源/解析器各自的候选流和播放线路控件；按阶段与插件 ID 保存原始 serverId；手动切换保留当前秒数，刷新保留选择；解码失败刷新一次后按设置有限切换候选流 |
 | 解析器站点偏好 | 播放页主机由宿主提取；点播与共用播放器提供解析器选择及默认关闭的“记住”；成功选择后原子保存，跨站点不复用手动选择；流指定解析器优先，停用/移除/不匹配的记忆不参与自动路由；设置可逐项忘记或清空 |
-| 开发资料 | 完整草案类型 `src/plugins/protocol.ts`；可注入传输/加密/HTML 适配器的内存假宿主 `src/plugins/mockHost.ts`；纯虚构源和真实宿主 stdio 测试适配器 |
+| 开发资料 | 完整草案类型 `src/shared/hpp-protocol.ts`；可注入传输/加密/HTML 适配器的内存假宿主 `src/plugins/mockHost.ts`；纯虚构源和真实宿主 stdio 测试适配器 |
 
 初始化专项 `tests/runtime_initialization.rs` 覆盖挂起 Promise、持续微任务的 5 秒总截止时间、超过 1 秒但每段未超时的异步工厂、同步死循环及工厂 I/O 禁止。`runtime::initialization_tests` 验证取消挂起/同步循环/微任务循环的初始化后，专用线程及时释放其网络资源。
 
@@ -336,9 +338,7 @@ Rust `content_library` 检查关联组对称/合并/幂等、重启恢复、非�
 在仓库根目录执行：
 
 ```powershell
-cargo test --manifest-path src-tauri/crates/hpp/Cargo.toml
-cargo check --manifest-path src-tauri/Cargo.toml
-cargo build --manifest-path src-tauri/Cargo.toml
+cargo test --manifest-path core/hpp/Cargo.toml
 npm.cmd run build
 npm.cmd run test:plugins
 ```
@@ -351,10 +351,10 @@ exFAT 工作目录不支持硬链接；如 MSVC 报增量缓存调试信息损�
 `test:plugins` 运行真实 Rust/QuickJS 宿主和生产 App 与 React 页面，只将 Tauri IPC 换成 stdio 传输。
 浏览器本地录制合成 H.264 画面，再经实际媒体代理验证普通视频拖动、HLS 初始化段/分片播放及刷新。
 新增回归覆盖新导航、首页、分类筛选/排序、多来源搜索合并与单源失败隔离、本地收藏/追更、实际分集续播。
-同时使用 `src-tauri/crates/hpp/tests/fixtures/forms.js` 验证账号/操作表单、多步登录、登录态恢复与失效、
+同时使用 `core/hpp/tests/fixtures/forms.js` 验证账号/操作表单、多步登录、登录态恢复与失效、
 退出接口失败后的本地会话清理，以及离开面板取消提交。注册入口只验证通用外链命令，不访问外部站点。
-`src-tauri/crates/hpp/tests/fixtures/social.js` 与 `scripts/test-plugin-social.mjs` 验证评论/回复、云端互动、目录与关注分页、取消评论，以及实际播放事件回报；心跳使用可注入的单调时钟验证 30 秒边界。
-直播与图文回归使用 `src-tauri/crates/hpp/tests/fixtures/extra-content.js`；纯直播源不声明点播 media，以防测试空壳掩盖初始化约束。
+`core/hpp/tests/fixtures/social.js` 与 `scripts/test-plugin-social.mjs` 验证评论/回复、云端互动、目录与关注分页、取消评论，以及实际播放事件回报；心跳使用可注入的单调时钟验证 30 秒边界。
+直播与图文回归使用 `core/hpp/tests/fixtures/extra-content.js`；纯直播源不声明点播 media，以防测试空壳掩盖初始化约束。
 本地私有开发基线独立验证，不纳入客户端、公共测试或文档站产物。
 产物位于忽略提交的 `test-results/plugins/<时间>/`，包含测试报告、截图和本地请求记录。
 这项测试不等同于实际 Tauri WebView2 窗口/打包验证。
@@ -391,4 +391,4 @@ exFAT 工作目录不支持硬链接；如 MSVC 报增量缓存调试信息损�
 
 `rquickjs-sys 0.12.2` 的普通 Promise reaction/await 未提供完整 Before/After 钩子。
 本地 vendor 补丁为每条 continuation 捕获注册上下文，避免并发调用或共享 Promise 时串用 requestId。
-详见 `src-tauri/vendor/rquickjs-sys/HGHUB-PATCH.md`；升级引擎时必须保留相应回归测试。
+详见 `core/vendor/rquickjs-sys/HGHUB-PATCH.md`；升级引擎时必须保留相应回归测试。

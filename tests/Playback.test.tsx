@@ -1,0 +1,72 @@
+import {test,expect,open} from "nsh/test";
+import {parseVtt,captionAt,chooseFallback,defaultSelection} from "../src/player/media";
+
+test("timestamps, overlapping cues, markup and seeking backwards",()=>{
+  const cues=parseVtt("WEBVTT\n\n1\n00:00.000 --> 00:05.000\nA &amp; B\n\n2\n00:00:02.000 --> 00:00:03.000 align:start\n<i>同步</i>\n");
+  expect(captionAt(cues,1)).toBe("A & B");
+  expect(captionAt(cues,2.5)).toBe("A & B\n同步");
+  expect(captionAt(cues,5)).toBe("");
+  expect(captionAt(cues,.1)).toBe("A & B");
+});
+test("a failure tries each alternate once, never silently jumps to an external application",()=>{
+  const choices={source:{pluginId:"source",streamIndex:0,servers:[],streams:[{index:0},{index:1,kind:"external"},{index:2}]}};
+  const seen=new Set<string>();
+  const next=chooseFallback(choices,defaultSelection(),seen);
+  expect(next?.streamIndex).toBe(2);
+  expect(chooseFallback(choices,next!,seen)).toBe(undefined);
+});
+test("native Windows player separates recommendations and episodes; drawer, clean mode, and details",async()=>{
+  const app=await open("./PlayerHarness.tsx",{platform:"windows",width:1380,height:860,colorScheme:"dark"});
+  await app.waitFor("测试样片");
+  expect(app.texts()).toContain("锁定");
+  await app.press("label:终章");
+  expect(app.texts()).toContain("该集未开放");
+  await app.press("label:收起侧栏");
+  expect(app.texts()).not.toContain("锁定");
+  await app.press("选集");
+  expect(app.texts()).toContain("锁定");
+  await app.press("清屏");
+  expect(app.texts()).toContain("退出清屏");
+  await app.press("退出清屏");
+  const previous=app.layout("label:上一部推荐剧")!;
+  const next=app.layout("label:下一部推荐剧")!;
+  const episode=app.layout("label:下一集")!;
+  expect(previous.x).toBe(next.x);
+  expect(previous.y).toBeLessThan(next.y);
+  expect(next.y+next.height).toBeLessThan(episode.y);
+  expect(app.texts().some(t=>t.startsWith("返回"))).toBe(false);
+  await app.press("详情"); // regression: title metadata used to intercept the right action rail
+});
+test("lines, speed and vertical volume use independent native popovers",async()=>{
+  const app=await open("./PlayerHarness.tsx",{platform:"windows",width:1380,height:860,colorScheme:"dark"});
+  await app.press("label:切换播放线路");
+  await app.waitFor("播放线路");
+  expect(app.texts()).not.toContain("2.0x");
+  expect(app.shows("label:播放音量")).toBe(false);
+  await app.press("label:选择播放倍速");
+  await app.waitFor("播放倍速");
+  expect(app.texts()).not.toContain("播放线路");
+  expect(app.texts()).not.toContain("开始播放后显示片源提供的线路。");
+  await app.press("label:1.25x");
+  expect(app.texts()).toContain("1.25x");
+  await app.waitFor("2.0x",{state:"gone"});
+  await app.press("label:调节音量");
+  await app.waitFor("label:播放音量");
+  const slider=app.layout("id:vertical-volume")!;
+  expect(slider.height).toBeGreaterThan(slider.width*2);
+  expect(app.texts()).toContain("80%");
+  await app.press("label:静音");
+  expect(app.texts()).toContain("已静音");
+  await app.press("label:取消静音");
+  expect(app.texts()).toContain("80%");
+  await app.drag("label:播放音量", {x:0,y:29}, {hold:0});
+  expect(app.texts()).not.toContain("80%");
+  await app.keyboard.press("escape");
+  await app.waitFor("label:播放音量",{state:"gone"});
+  await app.press("label:播放设置");
+  expect(app.texts()).toContain("失败时尝试备用播放流");
+  expect(app.shows("label:播放音量")).toBe(false);
+  expect(app.texts()).not.toContain("2.0x");
+  await app.keyboard.press("escape");
+  await app.waitFor("失败时尝试备用播放流",{state:"gone"});
+});

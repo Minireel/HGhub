@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="hgGold" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2D99B"/>
+      <stop offset="52%" stop-color="#DFC080"/>
+      <stop offset="100%" stop-color="#BA934F"/>
+    </linearGradient>
+    <linearGradient id="hgShade" x1="18" y1="16" x2="46" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C8A461"/>
+      <stop offset="50%" stop-color="#E7CA8C"/>
+      <stop offset="100%" stop-color="#A88240"/>
+    </linearGradient>
+  </defs>
+  <!-- Bottom diagonal ribbon forming play triangle lower edge -->
+  <path d="M18 47L45 33.5V41.5L18 55V47Z" fill="url(#hgShade)"/>
+  <!-- Top diagonal ribbon forming play triangle upper edge -->
+  <path d="M18 16.5L46 30.5V38.5L18 24.5V16.5Z" fill="url(#hgGold)"/>
+  <!-- Left vertical pillar of H -->
+  <rect x="9" y="8" width="12.5" height="48" rx="4.2" fill="url(#hgGold)"/>
+  <!-- Right vertical pillar of H -->
+  <rect x="42.5" y="8" width="12.5" height="48" rx="4.2" fill="url(#hgGold)"/>
+</svg>

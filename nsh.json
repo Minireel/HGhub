@@ -1,0 +1,18 @@
+{
+  "name": "HGhub",
+  "id": "dev.hghub.desktop",
+  "version": "0.1.0",
+  "build": 1,
+  "appearance": "dark",
+  "icon": "src/assets/hghub-mark.svg",
+  "singleInstance": true,
+  "capabilities": {
+    "application": true,
+    "windows": true,
+    "audio": true,
+    "picker": true,
+    "clipboard": true,
+    "network": { "hosts": ["127.0.0.1"] },
+    "process": { "execute": ["asset:/@hghub/hghub-broker.exe"] }
+  }
+}

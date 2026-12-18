@@ -1,0 +1,31 @@
+[package]
+name = "hghub-nsh-android"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hghub-hpp = { path = "../../core/hpp", features = ["native-media-paths"] }
+jni = "0.21.1"
+ndk-context = "0.1"
+futures-util = "0.3"
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+url = "2"
+
+# Match the existing HGhub worker runtime; this patch is required for Promise ownership.
+[patch.crates-io]
+rquickjs-sys = { path = "../../core/vendor/rquickjs-sys" }
+
+[profile.release]
+debug = 0
+opt-level = "s"
+strip = true

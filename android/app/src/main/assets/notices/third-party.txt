@@ -1,0 +1,6 @@
+Native Shell v0.10.0, Copyright 2026 Longbridge (https://github.com/longbridge/nsh).
+AndroidX / Media3 1.6.1 and AndroidX WebKit 1.12.1, Copyright The Android Open Source Project (https://android.googlesource.com/platform/frameworks/support/).
+Google Guava 33.3.1-android, Copyright Google LLC (https://github.com/google/guava).
+Kotlin standard library 2.0.21, Copyright JetBrains s.r.o. (https://github.com/JetBrains/kotlin).
+These dependencies are independently available under the Apache License, Version 2.0; see Apache-2.0-NSH.txt for its full text and the linked repositories for component notices.
+HGhub source and its HPP runtime retain the HGhub license, see HGhub.txt.

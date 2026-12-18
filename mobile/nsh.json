@@ -1,0 +1,12 @@
+{
+  "name": "HGhub NSH",
+  "id": "com.hghub.nsh.preview",
+  "version": "0.1.3",
+  "build": 4,
+  "appearance": "dark",
+  "capabilities": {
+    "host": ["hpp.invoke"],
+    "network": { "hosts": ["127.0.0.1"] },
+    "clipboard": true
+  }
+}

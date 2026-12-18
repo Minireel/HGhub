@@ -1,0 +1,37 @@
+[package]
+name = "hghub-broker"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+
+[dependencies]
+hghub-hpp = { path = "../core/hpp", features = ["native-media-paths"] }
+serde = {version="1",features=["derive"]}
+serde_json = "1"
+tokio = {version="1",features=["rt-multi-thread","sync","time","macros"]}
+tempfile = "3"
+url = "2"
+time = {version="0.3",features=["formatting"]}
+
+[target.'cfg(windows)'.dependencies]
+wry = "0.57"
+windows-core = "0.62"
+futures-util = "0.3"
+tokio-util = "0.7"
+webview2-com = "0.39"
+windows = { version="0.62",features=[
+"Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging",
+"Win32_UI_HiDpi", "Win32_System_LibraryLoader","Win32_System_SystemServices",
+"Win32_Media_MediaFoundation","Win32_System_Com","Win32_UI_Shell","Win32_UI_Shell_Common","Win32_UI_Controls_Dialogs"
+]}
+
+# Required: HGhub's patched owner hooks preserve async attribution in plugins.
+[patch.crates-io]
+rquickjs-sys = {path="../core/vendor/rquickjs-sys"}
+
+[profile.release]
+debug = 0
+opt-level = "s"
+strip = true
