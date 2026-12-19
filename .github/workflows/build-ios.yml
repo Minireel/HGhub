@@ -1,0 +1,144 @@
+name: Build iOS (Unsigned IPA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "iOS Bundle Identifier (default com.hghub.player)"
+        required: false
+        type: string
+        default: "com.hghub.player"
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: iOS Build (Unsigned IPA)
+    runs-on: macos-latest
+    env:
+      CI: "true"
+      APPLE_DEVELOPMENT_TEAM: "ABCDE12345"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Print Xcode version and SDKs
+        shell: bash
+        run: xcodebuild -version && xcodebuild -showsdks
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Read version and configure bundle identifier
+        id: ver
+        shell: bash
+        env:
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "App version: $VERSION"
+          node -e "
+            const fs = require('fs');
+            const desired = (process.env.BUNDLE_ID || '').trim();
+            const confPath = 'src-tauri/tauri.conf.json';
+            const conf = JSON.parse(fs.readFileSync(confPath, 'utf8'));
+            if (desired && desired !== conf.identifier) {
+              console.log('Updating identifier:', conf.identifier, '->', desired);
+              conf.identifier = desired;
+              fs.writeFileSync(confPath, JSON.stringify(conf, null, 2) + '\n');
+            } else {
+              console.log('Keeping identifier:', conf.identifier);
+            }
+          "
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: ios-unsigned
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Initialize iOS Xcode project and patch Info.plist
+        shell: bash
+        env:
+          APPLE_DEVELOPMENT_TEAM: "ABCDE12345"
+        run: |
+          if [ -d src-tauri/icons/ios ] && [ -n "$(ls -A src-tauri/icons/ios 2>/dev/null)" ]; then
+            echo "iOS icons present:"
+            ls src-tauri/icons/ios
+          else
+            echo "iOS icons missing; generating from app-icon.png..."
+            pnpm tauri icon app-icon.png
+          fi
+          pnpm tauri ios init --ci
+          # Ensure iOS Info.plist (including ~iphone / ~ipad variants) supports portrait/landscape rotation and ATS
+          for plist in $(find src-tauri/gen/apple -name "Info.plist" 2>/dev/null); do
+            for key in "UISupportedInterfaceOrientations" "UISupportedInterfaceOrientations~iphone" "UISupportedInterfaceOrientations~ipad"; do
+              /usr/libexec/PlistBuddy -c "Delete :${key}" "$plist" 2>/dev/null || true
+              /usr/libexec/PlistBuddy -c "Add :${key} array" "$plist"
+              /usr/libexec/PlistBuddy -c "Add :${key}:0 string UIInterfaceOrientationPortrait" "$plist"
+              /usr/libexec/PlistBuddy -c "Add :${key}:1 string UIInterfaceOrientationLandscapeLeft" "$plist"
+              /usr/libexec/PlistBuddy -c "Add :${key}:2 string UIInterfaceOrientationLandscapeRight" "$plist"
+            done
+            /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$plist" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$plist"
+            /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$plist"
+          done
+
+      - name: Build unsigned iOS IPA
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.version }}
+        run: bash scripts/build-ios-unsigned.sh "$APP_VERSION"
+
+      - name: Package and verify unsigned IPA
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          SRC_IPA="artifacts/HGhub_${APP_VERSION}_ios.ipa"
+          OUT_IPA="artifacts/HGhub-iOS-unsigned.ipa"
+          cp "$SRC_IPA" "$OUT_IPA"
+          ls -lh "$OUT_IPA"
+          shasum -a 256 "$OUT_IPA"
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          unzip -q "$OUT_IPA" "Payload/HGhub.app/Info.plist" -d "$TMP_DIR"
+          PLIST="$TMP_DIR/Payload/HGhub.app/Info.plist"
+          echo "CFBundleIdentifier: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+          echo "CFBundleShortVersionString: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          echo "CFBundleVersion: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
+
+          SIG_FILES="$(unzip -Z1 "$OUT_IPA" | grep -E '(_CodeSignature|embedded\.mobileprovision)' || true)"
+          if [[ -n "$SIG_FILES" ]]; then
+            echo "Unexpected signing files found in unsigned IPA:" >&2
+            echo "$SIG_FILES" >&2
+            exit 1
+          fi
+          echo "Verified: 0 _CodeSignature / embedded.mobileprovision entries."
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HGhub-iOS-unsigned-ipa
+          path: artifacts/HGhub-iOS-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
