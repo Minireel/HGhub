@@ -4,6 +4,7 @@ import workerPath from 'hls.js/dist/hls.worker.js?url';
 import { hlsPlaybackPath } from '../plugins/mediaCapabilities';
 import { playbackTiming } from '../plugins/playbackTiming';
 import { pluginCommand, type PreparedMedia } from "../plugins/client";
+import { videoInPictureInPicture as inPipVideo } from "../plugins/pip";
 
 export interface VideoHandle {
   el: () => HTMLVideoElement | null;
@@ -60,7 +61,7 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
   };
   const play=()=>{
     const v=ref.current;
-    if(!v || !latest.current.active || document.hidden)return;
+    if(!v || !latest.current.active || (document.hidden && !inPipVideo(v)))return;
     wantsPlay.current=true;
     if(hls.current && hlsState.current && (hlsState.current.stopped || (!hlsState.current.manifestParsed && !hlsState.current.manifestLoading) || !hls.current.loadingEnabled)){
       resumeHlsLoad();
@@ -68,7 +69,7 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
     const attempt=++playAttempt.current, sessionId=latest.current.media.sessionId;
     if(v.paused || v.readyState<3)latest.current.onWaiting();
     void v.play().catch((error:unknown)=>{
-      if(attempt!==playAttempt.current || sessionId!==latest.current.media.sessionId || !latest.current.active || document.hidden)return;
+      if(attempt!==playAttempt.current || sessionId!==latest.current.media.sessionId || !latest.current.active || (document.hidden && !inPipVideo(v)))return;
       const name=(error as {name?:string})?.name;
       if(name==='AbortError')return; // Source changes and pause interrupt pending play promises.
       if(name==='NotAllowedError'){wantsPlay.current=false;latest.current.onPause();}
@@ -93,7 +94,7 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
       const time=v.currentTime, advanced=time>previousTime+.01;
       if(time<previousTime-.5)ended=false;
       previousTime=time;
-      if(advanced&&wantsPlay.current&&latest.current.active&&!document.hidden&&!v.seeking&&Number.isFinite(v.duration)&&v.duration>0&&time>=v.duration-.3)finish();
+      if(advanced&&wantsPlay.current&&latest.current.active&&(!document.hidden||inPipVideo(v))&&!v.seeking&&Number.isFinite(v.duration)&&v.duration>0&&time>=v.duration-.3)finish();
     };
     const activity=(playing:boolean)=>void pluginCommand("media.activity",{sessionId:p.media.sessionId,version:p.media.version,playing}).then(()=>{if(!playing)window.dispatchEvent(new Event("hpp.playback.idle"));}).catch(()=>{});
     const fail=()=>{if(!disposed&&!failed){failed=true;latest.current.onError();}};
@@ -101,8 +102,11 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
     const seeked=()=>{previousTime=v.currentTime;};
     const playing=()=>{if(!disposed){activity(true);latest.current.onPlaying();}};
     const paused=()=>{if(!disposed&&v.paused){activity(false);latest.current.onTime(v.currentTime);if(!v.ended){if(wantsPlay.current&&latest.current.active&&v.readyState<3)latest.current.onWaiting();else latest.current.onPause();}}};
+    const inPip=()=>inPipVideo(v);
+    const onPlayEvent=()=>{if(v.paused)return;const st=hlsState.current;if(hls.current&&st&&(st.stopped||!hls.current.loadingEnabled)){st.stopped=false;hls.current.startLoad(v.currentTime);}};
     const visibility=()=>{
       if(document.hidden){
+        if(inPip())return;
         resume=wantsPlay.current||!v.paused;
         v.pause();
         stopHlsLoad();
@@ -116,9 +120,9 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
       }
     };
     v.muted=p.muted;v.volume=p.volume;v.playbackRate=p.rate;
-    v.addEventListener("loadedmetadata",metadata);v.addEventListener("error",fail);v.addEventListener("playing",playing);v.addEventListener("pause",paused);v.addEventListener("ended",finish);v.addEventListener("timeupdate",timeUpdate);v.addEventListener("seeked",seeked);document.addEventListener("visibilitychange",visibility);
+    v.addEventListener("loadedmetadata",metadata);v.addEventListener("error",fail);v.addEventListener("playing",playing);v.addEventListener("pause",paused);v.addEventListener("play",onPlayEvent);v.addEventListener("ended",finish);v.addEventListener("timeupdate",timeUpdate);v.addEventListener("seeked",seeked);document.addEventListener("visibilitychange",visibility);
     if(p.media.format==="hls"&&hlsPlaybackPath(v)==="mse"){
-      const shouldLoad=p.active&&!document.hidden;
+      const shouldLoad=p.active&&(!document.hidden||inPipVideo(v));
       const engine=new Hls({enableWorker:true,workerPath,autoStartLoad:shouldLoad,startPosition:Math.max(0,p.position),backBufferLength:30,interstitialsController:undefined,contentSteeringController:undefined,enableInterstitialPlayback:false});
       hls.current=engine;
       hlsState.current={url:p.media.url,manifestParsed:false,manifestLoading:shouldLoad,stopped:!shouldLoad};
@@ -131,10 +135,10 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
     if(v.requestVideoFrameCallback)firstFrame=v.requestVideoFrameCallback(()=>{if(!disposed){playbackTiming(p.media.sessionId,'first-frame',started);if(p.media.requestedAt!==undefined)playbackTiming(p.media.sessionId,'intent-to-first-frame',p.media.requestedAt);}});
     const expiry=p.media.playback.expiresAt;
     const timer=expiry?window.setTimeout(fail,Math.max(1000,Math.min(2_147_483_647,expiry-Date.now()-5000))):undefined;
-    return()=>{disposed=true;playAttempt.current++;if(firstFrame!==undefined)v.cancelVideoFrameCallback(firstFrame);clearTimeout(timer);activity(false);document.removeEventListener("visibilitychange",visibility);v.removeEventListener("loadedmetadata",metadata);v.removeEventListener("error",fail);v.removeEventListener("playing",playing);v.removeEventListener("pause",paused);v.removeEventListener("ended",finish);v.removeEventListener("timeupdate",timeUpdate);v.removeEventListener("seeked",seeked);hls.current?.destroy();hls.current=null;hlsState.current=null;v.pause();v.removeAttribute("src");v.load();};
+    return()=>{disposed=true;playAttempt.current++;if(firstFrame!==undefined)v.cancelVideoFrameCallback(firstFrame);clearTimeout(timer);activity(false);document.removeEventListener("visibilitychange",visibility);v.removeEventListener("loadedmetadata",metadata);v.removeEventListener("error",fail);v.removeEventListener("playing",playing);v.removeEventListener("pause",paused);v.removeEventListener("play",onPlayEvent);v.removeEventListener("ended",finish);v.removeEventListener("timeupdate",timeUpdate);v.removeEventListener("seeked",seeked);hls.current?.destroy();hls.current=null;hlsState.current=null;v.pause();v.removeAttribute("src");v.load();};
   },[props.media.sessionId,props.media.version]);
   useEffect(()=>{const v=ref.current;if(v){v.muted=props.muted;v.volume=props.volume;v.playbackRate=props.rate;}},[props.muted,props.volume,props.rate]);
-  useEffect(()=>{if(!props.active||document.hidden){ref.current?.pause();stopHlsLoad();}else if(hls.current&&hlsState.current&&(hlsState.current.stopped||(!hlsState.current.manifestParsed&&!hlsState.current.manifestLoading))){resumeHlsLoad();}},[props.active,props.media.sessionId,props.media.version]);
+  useEffect(()=>{const v=ref.current;if(!v)return;const pip=inPipVideo(v);if(!props.active||document.hidden){if(pip)return;v.pause();stopHlsLoad();}else if(hls.current&&hlsState.current&&(hlsState.current.stopped||(!hlsState.current.manifestParsed&&!hlsState.current.manifestLoading))){resumeHlsLoad();}},[props.active,props.media.sessionId,props.media.version]);
   const dimensions=()=>{const v=ref.current!;if(Number.isFinite(v.duration))latest.current.onDuration(v.duration);if(v.videoWidth)latest.current.onSize(v.videoWidth,v.videoHeight);};
   const buffered=(v:HTMLVideoElement)=>{props.onBuffered(v.duration&&v.buffered.length?v.buffered.end(v.buffered.length-1)/v.duration:0);let ahead=0;for(let i=0;i<v.buffered.length;i++)if(v.buffered.start(i)<=v.currentTime+.1&&v.buffered.end(i)>v.currentTime)ahead=v.buffered.end(i)-v.currentTime;props.onBuffer?.(ahead);};
   return <div className="absolute inset-0 overflow-hidden" onClick={props.onClick}>
