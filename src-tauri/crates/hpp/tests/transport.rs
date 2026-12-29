@@ -623,3 +623,36 @@ async fn endpoint_initialization_and_settings_revoke_media() {
     assert_eq!(info.endpoint["id"], "b");
     task.abort();
 }
+
+#[tokio::test]
+async fn image_batch_sessions_do_not_block_playback_preparation() {
+    let (base, _, task) = server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let m = manager(&dir);
+    m.import_code(SOURCE.into(), None, false).await.unwrap();
+    for index in 0..70 {
+        let result = m
+            .prepare_assets(
+                "fixture.source",
+                vec![json!({"url": format!("{base}/image?{index}")})],
+            )
+            .await
+            .unwrap();
+        assert!(result["urls"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("http://127.0.0.1"));
+    }
+    let media = m
+        .prepare_media(
+            "fixture.source",
+            params(),
+            0,
+            None,
+            uuid::Uuid::new_v4().to_string(),
+        )
+        .await
+        .unwrap();
+    assert!(media.url.starts_with("http://127.0.0.1"));
+    task.abort();
+}
