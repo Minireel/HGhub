@@ -28,6 +28,7 @@ pub(super) struct BufferedResponse {
     pub headers: HeaderMap,
     pub bytes: Vec<u8>,
     pub redacted: bool,
+    pub insecure_tls: bool,
 }
 
 pub(super) struct Flight {
@@ -122,17 +123,42 @@ impl Network {
             None
         };
         self.check_cooldown(host)?;
-        let (client, _origin_guard) = self.client(&outgoing.target, cancel).await?;
-        let mut request = client
-            .request(outgoing.method, outgoing.target.clone())
-            .headers(outgoing.headers);
-        if let Some(body) = outgoing.body {
-            request = request.body(body);
-        }
-        let mut response = tokio::select! {
-            _ = cancel.cancelled() => return Err(PluginError::cancelled()),
-            value = request.send() => value.map_err(|e| PluginError::new("NETWORK", crate::proxy::connection_error(&e)))?,
+        let origin = outgoing.target.origin().ascii_serialization();
+        let allow_insecure = !crate::network_policy::tls_verify();
+        let mut insecure =
+            allow_insecure && crate::network_policy::tls_insecure_origin(&origin);
+        let mut response = loop {
+            let (client, _origin_guard) = self
+                .client(&outgoing.target, cancel, !insecure)
+                .await?;
+            let mut request = client
+                .request(outgoing.method.clone(), outgoing.target.clone())
+                .headers(outgoing.headers.clone());
+            if let Some(body) = &outgoing.body {
+                request = request.body(body.clone());
+            }
+            let result = tokio::select! {
+                _ = cancel.cancelled() => return Err(PluginError::cancelled()),
+                value = request.send() => value,
+            };
+            match result {
+                Ok(response) => break response,
+                Err(error) => {
+                    if !insecure && allow_insecure && is_certificate_error(&error) {
+                        crate::network_policy::remember_tls_insecure_origin(&origin);
+                        insecure = true;
+                        continue;
+                    }
+                    return Err(PluginError::new(
+                        "NETWORK",
+                        crate::proxy::connection_error(&error),
+                    ));
+                }
+            }
         };
+        if insecure {
+            response.extensions_mut().insert(InsecureTls);
+        }
         if self.receive_cookies(
             &outgoing.target,
             response.headers_mut(),
@@ -252,6 +278,7 @@ impl Network {
             headers: response.headers().clone(),
             bytes,
             redacted: response.extensions().get::<RedactedSetCookie>().is_some(),
+            insecure_tls: response.extensions().get::<InsecureTls>().is_some(),
         }))
     }
 
@@ -271,6 +298,7 @@ impl Network {
         }
         let key = json!([
             crate::proxy::generation(),
+            crate::network_policy::tls_verify(),
             self.strict(),
             outgoing.target.as_str(),
             outgoing
@@ -338,4 +366,16 @@ impl Network {
             }
         }
     }
+}
+
+fn is_certificate_error(error: &reqwest::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(item) = source {
+        let text = format!("{item:?}").to_ascii_lowercase();
+        if text.contains("invalidcertificate") || text.contains("invalid peer certificate") {
+            return true;
+        }
+        source = item.source();
+    }
+    false
 }

@@ -75,6 +75,11 @@ pub struct Network {
 #[derive(Clone)]
 struct RedactedSetCookie;
 
+/// Marks a response obtained through the certificate-check fallback while
+/// `tls_verify` is disabled, so insecure results are not persisted to caches.
+#[derive(Clone)]
+pub(crate) struct InsecureTls;
+
 struct CachedResponse {
     value: Transfer,
     expires: Instant,
@@ -404,12 +409,18 @@ impl Network {
         &self,
         target: &Url,
         cancel: &CancellationToken,
+        verify_tls: bool,
     ) -> Result<(reqwest::Client, pool::ActiveOriginGuard)> {
         if cancel.is_cancelled() {
             return Err(PluginError::cancelled());
         }
         let origin_guard = pool::validate_target(target, self.strict(), cancel).await?;
-        Ok((pool::shared_client(self.strict())?, origin_guard))
+        let client = if verify_tls {
+            pool::shared_client(self.strict())?
+        } else {
+            pool::shared_insecure_client(self.strict())?
+        };
+        Ok((client, origin_guard))
     }
     pub async fn request(
         &self,
@@ -506,7 +517,7 @@ impl Network {
                             .and_then(|d| d["status"].as_u64())
                             .is_some_and(|s| s >= 500)
                 }
-                Ok((v, _)) => v.json()["status"].as_u64().is_some_and(|s| s >= 500),
+                Ok((v, _, _)) => v.json()["status"].as_u64().is_some_and(|s| s >= 500),
             };
             if failed && matches!(method, "GET" | "HEAD") && attempt < retries {
                 let host = v["url"]
@@ -533,7 +544,7 @@ impl Network {
                 }
             }
             if eligible {
-                if let Ok((value, false)) = &result {
+                if let Ok((value, false, false)) = &result {
                     let response = value.json();
                     let control = response["headers"]["cache-control"]
                         .as_str()
@@ -577,14 +588,14 @@ impl Network {
                     }
                 }
             }
-            return result.map(|(value, _)| value);
+            return result.map(|(value, _, _)| value);
         }
     }
     async fn fetch_once(
         self: &Arc<Self>,
         p: Transfer,
         cancel: CancellationToken,
-    ) -> Result<(Transfer, bool)> {
+    ) -> Result<(Transfer, bool, bool)> {
         let v = p.json();
         let timeout =
             Duration::from_millis(v["timeoutMs"].as_u64().unwrap_or(15000).clamp(1, 30000));
@@ -718,7 +729,7 @@ impl Network {
                 m.insert("data".into(), data);
             }
             result.validate(8 * 1024 * 1024)?;
-            Ok((result, resp.redacted))
+            Ok((result, resp.redacted, resp.insecure_tls))
         };
         tokio::select! {_=cancel.cancelled()=>Err(PluginError::cancelled()),v=tokio::time::timeout(timeout,work)=>v.unwrap_or_else(|_|Err(PluginError::timeout()))}
     }

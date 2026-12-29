@@ -96,6 +96,7 @@ pub fn run() {
             plugins::pick_plugin_directory,
             commands::app_boot,
             commands::security_set,
+            commands::tls_verify_set,
             commands::set_orientation,
             commands::set_immersive,
             commands::set_system_bar_color,
