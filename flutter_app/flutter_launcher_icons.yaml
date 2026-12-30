@@ -1,0 +1,9 @@
+flutter_launcher_icons:
+  image_path: branding/HGhub-icon.png
+  android: true
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: branding/HGhub-icon.png
+  adaptive_icon_foreground_inset: 20
+  windows:
+    generate: true
+    icon_size: 256
