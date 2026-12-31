@@ -6,9 +6,7 @@ Duration hgMotion(BuildContext context, int ms) =>
     : Duration(milliseconds: ms);
 
 Color hgSurface(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.dark
-    ? const Color(0xff202126)
-    : const Color(0xfffaf9fd);
+    Theme.of(context).colorScheme.surfaceContainerHigh;
 
 class _HGRoute<T> extends RawDialogRoute<T> {
   _HGRoute(BuildContext context, WidgetBuilder builder, bool side)
@@ -71,6 +69,8 @@ class HGDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final fg = theme.colorScheme.onSurface;
     final bg = hgSurface(context);
+    final accent = theme.colorScheme.primary;
+    final contrast = theme.colorScheme.onPrimary;
     final soft = fg.withValues(alpha: .065);
     final compact = content is Text;
     final border = OutlineInputBorder(
@@ -81,8 +81,8 @@ class HGDialog extends StatelessWidget {
     return Theme(
       data: theme.copyWith(
         colorScheme: theme.colorScheme.copyWith(
-          primary: fg,
-          onPrimary: bg,
+          primary: accent,
+          onPrimary: contrast,
           surface: bg,
         ),
         inputDecorationTheme: InputDecorationTheme(
@@ -100,7 +100,7 @@ class HGDialog extends StatelessWidget {
         ),
         textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
-            foregroundColor: fg,
+            foregroundColor: accent,
             minimumSize: const Size(0, 44),
           ),
         ),
@@ -108,8 +108,8 @@ class HGDialog extends StatelessWidget {
           style: FilledButton.styleFrom(
             minimumSize: const Size(0, 44),
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            backgroundColor: danger ? const Color(0xffbc3945) : fg,
-            foregroundColor: danger ? Colors.white : bg,
+            backgroundColor: danger ? const Color(0xffbc3945) : accent,
+            foregroundColor: danger ? Colors.white : contrast,
           ),
         ),
       ),

@@ -35,18 +35,76 @@ Widget _logo(Color color) => SvgPicture.asset(
 );
 
 class MobilePreview extends StatefulWidget {
-  const MobilePreview({super.key, required this.toggle});
+  const MobilePreview({super.key, required this.toggle, this.openHost});
   final VoidCallback toggle;
+  final Future<Hpp> Function()? openHost;
   @override
   State<MobilePreview> createState() => _MobilePreviewState();
 }
 
 class _MobilePreviewState extends State<MobilePreview> {
+  Hpp? host;
+  String? hostError;
+  List<Plugin> installedPlugins = [];
+  Plugin? catalogPlugin;
+  final profileKey = GlobalKey<_ProfileState>();
+  final catalogKey = GlobalKey<CatalogState>();
+  final searchKey = GlobalKey<SourceSearchState>();
+  bool get connected => widget.openHost != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (connected) startHost();
+  }
+
+  Future<void> startHost() async {
+    if (hostError != null) setState(() => hostError = null);
+    try {
+      final ready = await widget.openHost!();
+      try {
+        final list = await ready.list();
+        if (!mounted) {
+          ready.dispose();
+          return;
+        }
+        setState(() {
+          host = ready;
+          installedPlugins = list;
+        });
+      } catch (_) {
+        ready.dispose();
+        rethrow;
+      }
+    } catch (error) {
+      if (mounted) setState(() => hostError = '$error');
+    }
+  }
+
+  Future<void> reloadPlugins() async {
+    final list = await host!.list();
+    if (!mounted) return;
+    final order = {for (final (i, p) in installedPlugins.indexed) p.id: i};
+    list.sort(
+      (a, b) =>
+          (order[a.id] ?? order.length).compareTo(order[b.id] ?? order.length),
+    );
+    setState(() => installedPlugins = list);
+  }
+
+  Future<void> watchSession(PlaybackSession session) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => _MobilePlaybackRoute(session)),
+    );
+    if (mounted) profileKey.currentState?.reload();
+  }
+
   int tab = const [0, 1, 1, 2, 3][preferences.start],
       source = 0,
       genre = 0,
       filter = 0;
   bool clean = false;
+  bool homeFull = false;
   bool searching = preferences.start == 2,
       subscriptions = false,
       findPlugin = false;
@@ -57,14 +115,16 @@ class _MobilePreviewState extends State<MobilePreview> {
       updates = {0, 1, 3},
       installed = {0, 1, 2, 3, 4, 5, 6, 7, 8};
   bool get dark => Theme.of(context).brightness == Brightness.dark;
-  Color get bg => dark ? const Color(0xff202023) : white;
-  Color get card => dark ? const Color(0xff323235) : paper;
-  Color get fg => dark ? white : ink;
-  Color get muted => dark ? Colors.white60 : Colors.black54;
+  ColorScheme get colors => Theme.of(context).colorScheme;
+  Color get bg => colors.surface;
+  Color get card => colors.surfaceContainer;
+  Color get fg => colors.onSurface;
+  Color get muted => colors.onSurfaceVariant;
   @override
   void dispose() {
     query.dispose();
     pluginQuery.dispose();
+    host?.dispose();
     super.dispose();
   }
 
@@ -76,6 +136,7 @@ class _MobilePreviewState extends State<MobilePreview> {
       tab = i;
       searching = false;
       findPlugin = false;
+      clean = homeFull = false;
     });
   }
 
@@ -83,6 +144,17 @@ class _MobilePreviewState extends State<MobilePreview> {
   void play(int i) => Navigator.of(context)
       .push(MaterialPageRoute<void>(builder: (_) => MobilePlayer(index: i)));
   void back() {
+    if (homeFull) {
+      if (MediaQuery.orientationOf(context) == Orientation.portrait) {
+        setState(() => homeFull = clean = false);
+      }
+      return;
+    }
+    if (searching && (searchKey.currentState?.closeExpanded() ?? false)) return;
+    if (!searching && tab == 1 && (catalogKey.currentState?.back() ?? false)) {
+      return;
+    }
+    if (tab == 3 && (profileKey.currentState?.back() ?? false)) return;
     if (searching || findPlugin) {
       go(tab);
     } else {
@@ -97,7 +169,12 @@ class _MobilePreviewState extends State<MobilePreview> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final light = home || dark;
     return PopScope(
-      canPop: history.isEmpty && !searching && !findPlugin,
+      canPop:
+          history.isEmpty &&
+          !searching &&
+          !homeFull &&
+          !findPlugin &&
+          !(connected && (tab == 1 || tab == 3)),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) back();
       },
@@ -119,7 +196,12 @@ class _MobilePreviewState extends State<MobilePreview> {
               fit: StackFit.expand,
               children: [
                 Positioned.fill(
-                  bottom: home && !clean ? safe.bottom + 48 : keyboard,
+                  bottom:
+                      home &&
+                          !clean &&
+                          (!connected || (!homeFull && keyboard == 0))
+                      ? safe.bottom + 48
+                      : keyboard,
                   child: AnimatedSwitcher(
                     transitionBuilder: (child, animation) => SlideTransition(
                       position:
@@ -134,10 +216,12 @@ class _MobilePreviewState extends State<MobilePreview> {
                           ),
                       child: child,
                     ),
-                    duration: const Duration(milliseconds: 260),
+                    duration: Duration(milliseconds: connected ? 0 : 260),
                     child: KeyedSubtree(
                       key: PageStorageKey((tab, searching)),
-                      child: home
+                      child: connected
+                          ? livePage(home)
+                          : home
                           ? PageView.builder(
                               scrollDirection: Axis.vertical,
                               itemCount: _films.length,
@@ -166,7 +250,9 @@ class _MobilePreviewState extends State<MobilePreview> {
                     ),
                   ),
                 ),
-                if (keyboard == 0 && !searching && !(home && clean))
+                if (keyboard == 0 &&
+                    !searching &&
+                    !(home && (clean || homeFull)))
                   Positioned(
                     left: 0,
                     right: 0,
@@ -181,6 +267,156 @@ class _MobilePreviewState extends State<MobilePreview> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget livePage(bool home) {
+    final ready = host;
+    if (ready == null) {
+      return Center(
+        child: hostError == null
+            ? CircularProgressIndicator(color: home ? white : fg)
+            : Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      hostError!,
+                      style: TextStyle(color: home ? white : fg),
+                    ),
+                    TextButton(onPressed: startHost, child: const Text('重试')),
+                  ],
+                ),
+              ),
+      );
+    }
+    final visible = [
+      for (final plugin in installedPlugins)
+        if (preferences.complete || plugin.meta['mature'] != true) plugin,
+    ];
+    if (home) {
+      return HomeFeed(
+        host: ready,
+        initialPlugins: installedPlugins,
+        manage: () => go(2),
+        full: homeFull,
+        onFull: () => setState(() => homeFull = !homeFull),
+        onSearch: openSearch,
+        onClean: (value) => setState(() => clean = value),
+      );
+    }
+    if (searching) {
+      return SafeArea(
+        bottom: false,
+        child: SourceSearch(
+          key: searchKey,
+          hpp: ready,
+          plugins: visible
+              .where(
+                (p) =>
+                    p.supports('search.search') &&
+                    p.supports('media.getDetail'),
+              )
+              .toList(),
+          play: watchSession,
+          onBack: back,
+        ),
+      );
+    }
+    final catalogs = visible
+        .where(
+          (p) =>
+              p.supports('catalog.getCategories') && p.supports('catalog.list'),
+        )
+        .toList();
+    final selected =
+        catalogs.where((p) => p.id == catalogPlugin?.id).firstOrNull ??
+        catalogs.firstOrNull;
+    final media = MediaQuery.of(context);
+    final dockInset = media.viewInsets.bottom == 0
+        ? media.viewPadding.bottom + 80
+        : 0.0;
+    return MediaQuery(
+      data: media.copyWith(padding: media.padding.copyWith(bottom: dockInset)),
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: switch (tab) {
+            2 => PluginCenter(
+              compact: true,
+              hpp: ready,
+              plugins: visible,
+              reload: reloadPlugins,
+              reorder: (group) {
+                final ids = group.map((p) => p.id).toSet();
+                var index = 0;
+                setState(
+                  () => installedPlugins = [
+                    for (final p in installedPlugins)
+                      if (ids.contains(p.id)) group[index++] else p,
+                  ],
+                );
+              },
+              rail: 0,
+              toggle: widget.toggle,
+            ),
+            3 => Profile(
+              key: profileKey,
+              compact: true,
+              host: ready,
+              rail: 0,
+              toggle: widget.toggle,
+              play: watchSession,
+              playing: false,
+              manage: () => go(2),
+            ),
+            _ => Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: selected == null
+                          ? const Text(
+                              '分类',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            )
+                          : tabs(
+                              catalogs.map((p) => p.name).toList(),
+                              catalogs.indexOf(selected),
+                              (index) => setState(
+                                () => catalogPlugin = catalogs[index],
+                              ),
+                              16,
+                            ),
+                    ),
+                    IconButton(
+                      tooltip: '搜索',
+                      onPressed: openSearch,
+                      icon: const Icon(LucideIcons.search),
+                    ),
+                  ],
+                ),
+                Expanded(
+                  child: selected == null
+                      ? const Center(child: Text('暂无支持分类的片源'))
+                      : Catalog(
+                          key: catalogKey,
+                          host: ready,
+                          plugin: selected,
+                          play: watchSession,
+                          compact: true,
+                        ),
+                ),
+              ],
+            ),
+          },
         ),
       ),
     );
@@ -204,9 +440,9 @@ class _MobilePreviewState extends State<MobilePreview> {
                   opacity: AlwaysStoppedAnimation(t),
                   child: prism.LiquidGlass(
                     style: prism.LiquidGlassStyle(
-                      tint: dark
-                          ? const Color(0x9629292b)
-                          : const Color(0xacf8f6f3),
+                      tint: colors.surfaceContainer.withValues(
+                        alpha: dark ? .59 : .72,
+                      ),
                       blur: 9,
                       haze: .35,
                       hazeBlur: 19,
@@ -241,7 +477,7 @@ class _MobilePreviewState extends State<MobilePreview> {
                         bottom: 0,
                         child: DecoratedBox(
                           decoration: BoxDecoration(
-                            color: fg.withValues(alpha: t),
+                            color: colors.primary.withValues(alpha: t),
                             borderRadius: BorderRadius.circular(23),
                           ),
                         ),
@@ -269,8 +505,11 @@ class _MobilePreviewState extends State<MobilePreview> {
                                             child: Icon(
                                               nav[[0, 1, 3, 4][i]],
                                               size: 20,
-                                              color: (i == tab ? bg : fg)
-                                                  .withValues(alpha: t),
+                                              color:
+                                                  (i == tab
+                                                          ? colors.onPrimary
+                                                          : fg)
+                                                      .withValues(alpha: t),
                                             ),
                                           ),
                                         ),
@@ -282,7 +521,7 @@ class _MobilePreviewState extends State<MobilePreview> {
                                           bold: i == tab,
                                           color: Color.lerp(
                                             i == tab ? white : Colors.white70,
-                                            i == tab ? bg : fg,
+                                            i == tab ? colors.onPrimary : fg,
                                             t,
                                           ),
                                         ),
@@ -313,6 +552,7 @@ class _MobilePreviewState extends State<MobilePreview> {
   }) => SizedBox(
     height: size + 26,
     child: ListView(
+      key: const PageStorageKey('source-tabs'),
       scrollDirection: Axis.horizontal,
       children: [
         for (final (i, s) in names.indexed)
@@ -324,7 +564,9 @@ class _MobilePreviewState extends State<MobilePreview> {
                 border: Border(
                   bottom: BorderSide(
                     width: 2.5,
-                    color: line && active == i ? fg : Colors.transparent,
+                    color: line && active == i
+                        ? colors.primary
+                        : Colors.transparent,
                   ),
                 ),
               ),
@@ -332,7 +574,7 @@ class _MobilePreviewState extends State<MobilePreview> {
                 s,
                 active == i ? size : size - 1,
                 bold: active == i,
-                color: active == i ? fg : muted,
+                color: active == i ? colors.primary : muted,
               ),
             ),
             () => change(i),

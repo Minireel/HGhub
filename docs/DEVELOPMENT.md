@@ -14,7 +14,7 @@ flutter run -d windows
 flutter devices
 ```
 
-Android 使用 `flutter run -d <设备编号>`。当前预览使用独立包名和调试签名。
+Android 使用 `flutter run -d <设备编号>`。使用独立包名和调试签名。Gradle 使用 Flutter 指定的 NDK 构建并打包 HPP，需安装 Cargo、供 QuickJS bindgen 使用的 libclang，以及所选 ABI 对应的 Rust target。ABI 对应 `aarch64-linux-android`、`armv7-linux-androideabi` 或 `x86_64-linux-android`。单独构建 x86_64 调试包可运行 `flutter build apk --debug --target-platform android-x64`。
 
 | 路径 | 用途 |
 | --- | --- |
@@ -22,7 +22,7 @@ Android 使用 `flutter run -d <设备编号>`。当前预览使用独立包名�
 | `lib/browse.dart`、`lib/player.dart` | Windows 浏览与播放预览 |
 | `lib/features/hpp/`、`lib/playback/` | Windows 插件中心、搜索、详情、播放器与媒体会话 |
 | `packages/hpp_flutter/` | Dart 接口、生成的绑定和 Rust 桥 |
-| `lib/mobile.dart`、`lib/mobile_player.dart` | Android 导航、页面和播放预览 |
+| `lib/mobile.dart`、`lib/mobile_player.dart` | Android 导航、HPP 页面和播放器 |
 | `assets/`、`branding/` | 运行时素材、图标源文件 |
 | `android/`、`windows/` | 平台工程 |
 | `test/` | 双端界面和交互测试 |

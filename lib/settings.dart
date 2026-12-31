@@ -92,7 +92,7 @@ class _SettingsPageState extends State<SettingsPage> {
     policy = (await host.setPolicy({...policy!, key: value}))['policy'];
   }
 
-  Color get fg => Theme.of(context).brightness == Brightness.dark ? white : ink;
+  Color get fg => Theme.of(context).colorScheme.onSurface;
   Color get muted => fg.withValues(alpha: .57);
   Widget group(IconData icon, String name, List<Widget> children) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
@@ -103,14 +103,18 @@ class _SettingsPageState extends State<SettingsPage> {
           padding: const EdgeInsets.only(left: 3, bottom: 9),
           child: Row(
             children: [
-              Icon(icon, size: 18),
+              Icon(
+                icon,
+                size: 18,
+                color: Theme.of(context).colorScheme.primary,
+              ),
               const SizedBox(width: 9),
               label(name, 16, bold: true),
             ],
           ),
         ),
         Material(
-          color: fg.withValues(alpha: .052),
+          color: Theme.of(context).colorScheme.surfaceContainer,
           borderRadius: BorderRadius.circular(12),
           clipBehavior: Clip.antiAlias,
           child: Column(children: children),
@@ -175,8 +179,8 @@ class _SettingsPageState extends State<SettingsPage> {
     Switch(
       value: checked,
       onChanged: change,
-      activeTrackColor: fg,
-      activeThumbColor: Theme.of(context).colorScheme.surface,
+      activeTrackColor: Theme.of(context).colorScheme.primary,
+      activeThumbColor: Theme.of(context).colorScheme.onPrimary,
       inactiveTrackColor: fg.withValues(alpha: .17),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -359,6 +363,42 @@ class _SettingsPageState extends State<SettingsPage> {
             const {'system': '跟随系统', 'light': '浅色', 'dark': '深色'},
             (v) => preferences.set('theme', v),
           ),
+          row(
+            '主题色',
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircleAvatar(
+                  radius: 8,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                label(_seedName(preferences.seed), 14, color: muted),
+                const SizedBox(width: 6),
+                Icon(LucideIcons.chevronRight, size: 14, color: muted),
+              ],
+            ),
+            tap: () => mobile
+                ? showModalBottomSheet<void>(
+                    context: context,
+                    useSafeArea: true,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    builder: (_) => const _AppearanceSheet(),
+                  )
+                : showDialog<void>(
+                    context: context,
+                    builder: (_) => const Dialog(
+                      child: SizedBox(
+                        width: 460,
+                        child: Padding(
+                          padding: EdgeInsets.only(top: 14),
+                          child: _AppearanceSheet(),
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
           if (!mobile)
             choice('每行卡片数', preferences.columns, {
               0: '自动',
@@ -377,7 +417,7 @@ class _SettingsPageState extends State<SettingsPage> {
               (v) => preferences.set('icons', v),
             ),
         ]),
-        if (!mobile)
+        if (!mobile || widget.host != null)
           group(LucideIcons.circlePlay, '播放', [
             toggle(
               '首页自动播放',
@@ -521,7 +561,9 @@ class _SettingsPageState extends State<SettingsPage> {
       ];
       return LayoutBuilder(
         builder: (_, box) => ListView(
-          padding: EdgeInsets.all(mobile ? 18 : 28),
+          padding: mobile && widget.host != null
+              ? EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom)
+              : EdgeInsets.all(mobile ? 18 : 28),
           children: [
             if (!mobile)
               Padding(

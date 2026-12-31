@@ -16,10 +16,12 @@ class Catalog extends StatefulWidget {
     required this.host,
     required this.plugin,
     required this.play,
+    this.compact = false,
   });
   final Hpp host;
   final Plugin plugin;
   final ValueChanged<PlaybackSession> play;
+  final bool compact;
   @override
   State<Catalog> createState() => CatalogState();
 }
@@ -92,7 +94,10 @@ class CatalogState extends State<Catalog> {
 
   Future<void> readTree() async {
     categories = trees[identity];
-    if (categories != null) return;
+    if (categories case final cached?) {
+      if (widget.compact && cached.isNotEmpty) open(cached.first, cached.first);
+      return;
+    }
     final id = request = host.requestId();
     try {
       final result = await host.categories(plugin.id, id);
@@ -104,10 +109,16 @@ class CatalogState extends State<Catalog> {
     } finally {
       if (request == id) setState(() => request = null);
     }
+    if (mounted &&
+        request == null &&
+        widget.compact &&
+        categories?.isNotEmpty == true) {
+      open(categories!.first, categories!.first);
+    }
   }
 
   bool back() {
-    if (parent == null) return false;
+    if (widget.compact || parent == null) return false;
     setState(() {
       cancel();
       parent = category = null;
@@ -187,41 +198,77 @@ class CatalogState extends State<Catalog> {
   Color get ink => Theme.of(context).colorScheme.onSurface;
   Widget pill(String title, bool selected, VoidCallback tap) => TextButton(
     style: TextButton.styleFrom(
-      foregroundColor: selected ? Theme.of(context).colorScheme.surface : ink,
-      backgroundColor: selected ? ink : ink.withValues(alpha: .055),
+      foregroundColor: selected ? Theme.of(context).colorScheme.onPrimary : ink,
+      backgroundColor: selected
+          ? Theme.of(context).colorScheme.primary
+          : ink.withValues(alpha: .055),
+      shape: widget.compact
+          ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
+          : null,
+      textStyle: widget.compact
+          ? const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)
+          : null,
       minimumSize: const Size(0, 34),
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: widget.compact ? 12 : 15,
+        vertical: 8,
+      ),
     ),
     onPressed: tap,
     child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
   );
 
-  Widget choices(String label, List<Widget> items) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 74,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 7, right: 8),
-            child: Text(
-              label,
-              style: TextStyle(color: ink.withValues(alpha: .62), fontSize: 13),
+  Widget choices(String label, List<Widget> items) => widget.compact
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 16, bottom: 10),
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
+            Wrap(spacing: 7, runSpacing: 8, children: items),
+          ],
+        )
+      : Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 74,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 7, right: 8),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: ink.withValues(alpha: .62),
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(child: Wrap(spacing: 6, runSpacing: 6, children: items)),
+            ],
           ),
-        ),
-        Expanded(child: Wrap(spacing: 6, runSpacing: 6, children: items)),
-      ],
-    ),
-  );
+        );
 
-  List<Widget> controls() {
+  List<Widget> controls({StateSetter? updateSheet}) {
+    void change(VoidCallback apply) {
+      setState(apply);
+      updateSheet?.call(() {});
+    }
+
     final children = (parent!['children'] as List?)?.cast<Json>() ?? [];
     final sorts = (options?['sorts'] as List?)?.cast<Json>() ?? [];
     return [
-      if (children.isNotEmpty)
+      if (!widget.compact && children.isNotEmpty)
         choices('分类', [
           for (final child in [parent!, ...children])
             pill(
@@ -230,14 +277,15 @@ class CatalogState extends State<Catalog> {
               () => open(parent!, child),
             ),
         ]),
-      if (request != null) const LinearProgressIndicator(),
-      if (error != null) retry(error!, () => open(parent!, category!)),
+      if (!widget.compact && request != null) const LinearProgressIndicator(),
+      if (!widget.compact && error != null)
+        retry(error!, () => open(parent!, category!)),
       for (final f in options?['filters'] ?? [])
         choices(f['label'], [
           pill(
             '全部',
             !filters.containsKey(f['id']),
-            () => setState(() {
+            () => change(() {
               filters.remove(f['id']);
               refresh();
             }),
@@ -246,7 +294,7 @@ class CatalogState extends State<Catalog> {
             pill(
               o['label'],
               filters[f['id']]?.contains(o['id']) == true,
-              () => setState(() {
+              () => change(() {
                 final String key = f['id'], value = o['id'];
                 final next = [...?filters[key]];
                 if (!next.remove(value)) {
@@ -267,7 +315,7 @@ class CatalogState extends State<Catalog> {
           pill(
             '默认',
             sort == null,
-            () => setState(() {
+            () => change(() {
               sort = null;
               refresh();
             }),
@@ -276,7 +324,7 @@ class CatalogState extends State<Catalog> {
             pill(
               o['label'],
               sort == o['id'],
-              () => setState(() {
+              () => change(() {
                 sort = o['id'];
                 refresh();
               }),
@@ -284,6 +332,177 @@ class CatalogState extends State<Catalog> {
         ]),
       const SizedBox(height: 10),
     ];
+  }
+
+  void showFilters([int first = 0]) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (_, update) {
+          final sections = controls(updateSheet: update);
+          return SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(sheet).height * .78,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 12, 8, 0),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            '筛选',
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: filters.isEmpty && sort == null
+                              ? null
+                              : () {
+                                  setState(() {
+                                    filters.clear();
+                                    sort = null;
+                                    refresh();
+                                  });
+                                  update(() {});
+                                },
+                          child: const Text('重置'),
+                        ),
+                        IconButton(
+                          tooltip: '完成',
+                          onPressed: () => Navigator.pop(sheet),
+                          icon: const Icon(LucideIcons.check),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(18, 0, 18, 20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [sections.removeAt(first), ...sections],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget quickFilters() {
+    final children = (parent!['children'] as List?)?.cast<Json>() ?? [];
+    final groups = (options?['filters'] as List?)?.cast<Json>() ?? [];
+    final sorts = (options?['sorts'] as List?)?.cast<Json>() ?? [];
+    final labels = [
+      for (final group in groups)
+        [
+              for (final o in group['options'])
+                if (filters[group['id']]?.contains(o['id']) == true) o['label'],
+            ].firstOrNull ??
+            group['label'],
+      if (sorts.isNotEmpty)
+        sorts.where((o) => sort == o['id']).firstOrNull?['label'] ?? '排序',
+    ];
+    return Column(
+      children: [
+        if (children.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              key: PageStorageKey((identity, parent!['id'], 'children')),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 6,
+                children: [
+                  for (final child in [parent!, ...children])
+                    if (categories!.length == 1)
+                      pill(
+                        child == parent ? '全部' : child['label'],
+                        child == category,
+                        () {
+                          if (category != child) open(parent!, child);
+                        },
+                      )
+                    else
+                      TextButton(
+                        onPressed: () => open(parent!, child),
+                        child: Text(
+                          child == parent ? '全部' : child['label'],
+                          style: TextStyle(
+                            color: child == category
+                                ? ink
+                                : ink.withValues(alpha: .56),
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            ),
+          ),
+        if (request != null) const LinearProgressIndicator(),
+        if (error != null) retry(error!, () => open(parent!, category!)),
+        if (labels.isNotEmpty)
+          Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  key: PageStorageKey((identity, category!['id'], 'filters')),
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final (index, label) in labels.indexed)
+                        TextButton(
+                          onPressed: () => showFilters(index),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 7),
+                            minimumSize: const Size(0, 42),
+                          ),
+                          child: Row(
+                            children: [
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: ink.withValues(alpha: .72),
+                                ),
+                              ),
+                              const Icon(LucideIcons.chevronDown, size: 13),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '筛选',
+                onPressed: showFilters,
+                icon: Badge(
+                  isLabelVisible: filters.isNotEmpty || sort != null,
+                  backgroundColor: Theme.of(context).colorScheme.primary,
+                  child: const Icon(LucideIcons.slidersHorizontal, size: 18),
+                ),
+              ),
+            ],
+          )
+        else
+          const SizedBox(height: 10),
+      ],
+    );
   }
 
   Widget retry(String text, VoidCallback action) => Row(
@@ -322,6 +541,7 @@ class CatalogState extends State<Catalog> {
     context,
     item,
     () => selectMedia(context, host, plugin, item, widget.play),
+    compact: widget.compact,
   );
 
   Widget section(Json group, double width, double height, int count) {
@@ -428,22 +648,31 @@ class CatalogState extends State<Catalog> {
     final r = current;
     final rows = r.items.values.toList();
     return CustomScrollView(
+      key: widget.compact ? PageStorageKey((identity, 'grid')) : null,
       controller: grid,
       slivers: [
-        SliverList.list(children: controls()),
+        if (widget.compact)
+          SliverToBoxAdapter(child: quickFilters())
+        else
+          SliverList.list(children: controls()),
         SliverGrid.builder(
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: count,
             mainAxisExtent: height,
-            crossAxisSpacing: 16,
-            mainAxisSpacing: 18,
+            crossAxisSpacing: widget.compact ? 8 : 16,
+            mainAxisSpacing: widget.compact ? 12 : 18,
           ),
           itemCount: rows.length,
           itemBuilder: (_, i) => poster(r, rows[i]),
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 22),
+            padding: EdgeInsets.only(
+              top: 22,
+              bottom:
+                  22 +
+                  (widget.compact ? MediaQuery.paddingOf(context).bottom : 0.0),
+            ),
             child: status(r, category!['id']),
           ),
         ),
@@ -467,6 +696,40 @@ class CatalogState extends State<Catalog> {
       );
     }
     if (categories!.isEmpty) return const Center(child: Text('该来源暂无分类'));
+    if (widget.compact) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (categories!.length > 1) ...[
+            SingleChildScrollView(
+              key: PageStorageKey((identity, 'categories')),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 6,
+                children: [
+                  for (final group in categories!)
+                    pill(group['label'], parent == group, () {
+                      if (parent != group) open(group, group);
+                    }),
+                ],
+              ),
+            ),
+            const SizedBox(height: 4),
+          ],
+          Expanded(
+            child: LayoutBuilder(
+              builder: (_, box) {
+                final count = preferences.columns > 0
+                    ? preferences.columns
+                    : (box.maxWidth / 115).floor().clamp(3, 12);
+                final width = (box.maxWidth - 8 * (count - 1)) / count;
+                return fullGrid(count, width * 1.4 + 30);
+              },
+            ),
+          ),
+        ],
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
       child: Column(

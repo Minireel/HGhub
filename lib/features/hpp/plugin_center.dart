@@ -17,20 +17,27 @@ class PluginCenter extends StatelessWidget {
     required this.reorder,
     required this.rail,
     required this.toggle,
+    this.compact = false,
   });
   final Hpp hpp;
   final List<Plugin> plugins;
   final Future<void> Function() reload;
   final ValueChanged<List<Plugin>> reorder;
   final double rail;
+  final bool compact;
   final VoidCallback toggle;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
-    final ink = dark ? Colors.white : const Color(0xff191919);
-    final paper = dark ? const Color(0xff1c1c1e) : const Color(0xfffcfcfc);
+    final colors = theme.colorScheme;
+    final accent = colors.primary;
+    final contrast = colors.onPrimary;
+    final ink = colors.onSurface;
     final shade = ink.withValues(alpha: .065);
+    final activeTrack = compact && accent == colors.onSurface
+        ? (dark ? const Color(0xffcccac6) : const Color(0xff605e5a))
+        : accent;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(10),
     );
@@ -40,27 +47,17 @@ class PluginCenter extends StatelessWidget {
     );
     return Theme(
       data: theme.copyWith(
-        colorScheme: theme.colorScheme.copyWith(
-          primary: ink,
-          onPrimary: paper,
-          surface: paper,
-          onSurface: ink,
-          secondary: ink,
-          secondaryContainer: shade,
-          onSecondaryContainer: ink,
-          surfaceTint: Colors.transparent,
-        ),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(
             shape: shape,
-            backgroundColor: ink,
-            foregroundColor: paper,
+            backgroundColor: accent,
+            foregroundColor: contrast,
           ),
         ),
         textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
             shape: shape,
-            foregroundColor: ink,
+            foregroundColor: accent,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           ),
         ),
@@ -79,10 +76,10 @@ class PluginCenter extends StatelessWidget {
           trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
           trackColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.selected)
-                ? ink
+                ? activeTrack
                 : ink.withValues(alpha: .22),
           ),
-          thumbColor: WidgetStatePropertyAll(paper),
+          thumbColor: WidgetStatePropertyAll(contrast),
         ),
       ),
       child: _Center(this),
@@ -150,6 +147,7 @@ class _CenterState extends State<_Center> {
   String? pluginId, feedId;
   bool subscribed = false;
   String query = '';
+  bool searching = false;
   late final Hpp host = config.hpp;
   Json? get feed =>
       feeds.where((s) => s['id'] == feedId).firstOrNull ?? feeds.firstOrNull;
@@ -602,7 +600,8 @@ class _CenterState extends State<_Center> {
   }
 
   Color get ink => Theme.of(context).colorScheme.primary;
-  Color get muted => ink.withValues(alpha: .60);
+  Color get muted =>
+      Theme.of(context).colorScheme.onSurface.withValues(alpha: .60);
   Color get wash => ink.withValues(alpha: .06);
   BorderRadius get radius => BorderRadius.circular(10);
   Widget title(String text, [double size = 16]) => Text(
@@ -621,12 +620,23 @@ class _CenterState extends State<_Center> {
     width: size,
     height: size,
     alignment: Alignment.center,
-    decoration: BoxDecoration(color: wash, borderRadius: radius),
+    decoration: BoxDecoration(
+      color: config.compact
+          ? Theme.of(context).colorScheme.primaryContainer
+          : wash,
+      borderRadius: radius,
+    ),
     child: rss
         ? Icon(LucideIcons.rss, size: size * .48)
         : Text(
             name.characters.take(1).toString().toUpperCase(),
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: size * .46),
+            style: TextStyle(
+              color: config.compact
+                  ? Theme.of(context).colorScheme.onPrimaryContainer
+                  : null,
+              fontWeight: FontWeight.bold,
+              fontSize: size * .46,
+            ),
           ),
   );
   Widget item(
@@ -639,7 +649,7 @@ class _CenterState extends State<_Center> {
     Widget? leading,
     VoidCallback? hold,
   }) => Padding(
-    padding: const EdgeInsets.only(bottom: 4),
+    padding: EdgeInsets.only(bottom: config.compact ? 7 : 4),
     child: Material(
       color: active ? ink.withValues(alpha: .13) : Colors.transparent,
       borderRadius: radius,
@@ -648,16 +658,19 @@ class _CenterState extends State<_Center> {
         onTap: busy ? null : tap,
         onLongPress: busy ? null : hold,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+          padding: EdgeInsets.symmetric(
+            horizontal: config.compact ? 2 : 9,
+            vertical: 8,
+          ),
           child: Row(
             children: [
               ?leading,
-              mark(name, rss: rss),
+              mark(name, rss: rss, size: config.compact ? 38 : 34),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [title(name, 14), note(sub)],
+                  children: [title(name, config.compact ? 15 : 14), note(sub)],
                 ),
               ),
               ?trailing,
@@ -667,7 +680,45 @@ class _CenterState extends State<_Center> {
       ),
     ),
   );
+  void switchTab(bool sub) {
+    if (sub == subscribed) return;
+    searching = false;
+    if (sub) {
+      chooseFeed(feedId);
+    } else {
+      clearCatalog();
+      setState(() {
+        subscribed = false;
+        message = null;
+        query = '';
+      });
+    }
+  }
+
   Widget tabs() {
+    if (config.compact) {
+      return Row(
+        children: [
+          for (final sub in [false, true])
+            TextButton(
+              onPressed: busy ? null : () => switchTab(sub),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.only(right: 18),
+              ),
+              child: Text(
+                sub ? '订阅  ${feeds.length}' : '已安装  ${config.plugins.length}',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: subscribed == sub
+                      ? FontWeight.w700
+                      : FontWeight.w500,
+                  color: subscribed == sub ? ink : muted,
+                ),
+              ),
+            ),
+        ],
+      );
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: BackdropFilter(
@@ -704,21 +755,7 @@ class _CenterState extends State<_Center> {
                   for (final sub in [false, true])
                     Expanded(
                       child: TextButton(
-                        onPressed: busy
-                            ? null
-                            : () {
-                                if (sub == subscribed) return;
-                                if (sub) {
-                                  chooseFeed(feedId);
-                                } else {
-                                  clearCatalog();
-                                  setState(() {
-                                    subscribed = false;
-                                    message = null;
-                                    query = '';
-                                  });
-                                }
-                              },
+                        onPressed: busy ? null : () => switchTab(sub),
                         style: TextButton.styleFrom(
                           padding: EdgeInsets.zero,
                           foregroundColor: subscribed == sub
@@ -788,6 +825,7 @@ class _CenterState extends State<_Center> {
 
   Widget installedGroup(List<Plugin> group, Plugin? current) {
     return ReorderableListView.builder(
+      padding: EdgeInsets.zero,
       shrinkWrap: true,
       primary: false,
       physics: const NeverScrollableScrollPhysics(),
@@ -835,7 +873,9 @@ class _CenterState extends State<_Center> {
                         child: Icon(
                           LucideIcons.gripVertical,
                           size: 16,
-                          color: muted,
+                          color: config.compact
+                              ? ink.withValues(alpha: .38)
+                              : muted,
                         ),
                       ),
                     ),
@@ -844,6 +884,14 @@ class _CenterState extends State<_Center> {
                 ? Icon(
                     chosen ? LucideIcons.squareCheck : LucideIcons.square,
                     size: 17,
+                  )
+                : config.compact && p.data['error'] == null
+                ? Transform.scale(
+                    scale: .84,
+                    child: Switch(
+                      value: p.enabled,
+                      onChanged: busy ? null : (value) => setEnabled(p, value),
+                    ),
                   )
                 : Tooltip(
                     message: status(p),
@@ -867,11 +915,16 @@ class _CenterState extends State<_Center> {
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
       tabs(),
-      const SizedBox(height: 14),
-      if (!subscribed && config.plugins.isNotEmpty)
+      if (!config.compact) const SizedBox(height: 14),
+      if (!subscribed &&
+          config.plugins.isNotEmpty &&
+          (!config.compact || searching))
         Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: TextField(
+          child: TextFormField(
+            initialValue: query,
+            autofocus: config.compact,
+            style: config.compact ? const TextStyle(fontSize: 14) : null,
             onChanged: (v) => setState(() => query = v),
             decoration: const InputDecoration(
               hintText: '搜索插件',
@@ -883,24 +936,26 @@ class _CenterState extends State<_Center> {
       Expanded(
         child: ListView(
           key: ValueKey(subscribed),
-          padding: EdgeInsets.zero,
+          padding: config.compact ? null : EdgeInsets.zero,
           children: [
             if (subscribed) ...[
               for (final s in feeds)
                 item(
                   s['name'],
                   Uri.parse(s['location']).host,
-                  s == feed,
+                  !config.compact && s == feed,
                   () => chooseFeed(s['id']),
                   rss: true,
                 ),
             ] else ...[
               for (final kind in ['source', 'resolver'])
                 if (matches.any((p) => p.meta['kind'] == kind)) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-                    child: note(kind == 'source' ? '数据源' : '解析器'),
-                  ),
+                  if (!config.compact ||
+                      matches.any((p) => p.meta["kind"] != "source"))
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                      child: note(kind == 'source' ? '数据源' : '解析器'),
+                    ),
                   installedGroup(
                     matches.where((p) => p.meta["kind"] == kind).toList(),
                     current,
@@ -910,22 +965,27 @@ class _CenterState extends State<_Center> {
           ],
         ),
       ),
-      IconButton(
-        tooltip: '切换明暗',
-        onPressed: config.toggle,
-        icon: Icon(
-          Theme.of(context).brightness == Brightness.dark
-              ? LucideIcons.moon
-              : LucideIcons.sun,
-          size: 19,
+      if (!config.compact)
+        IconButton(
+          tooltip: '切换明暗',
+          onPressed: config.toggle,
+          icon: Icon(
+            Theme.of(context).brightness == Brightness.dark
+                ? LucideIcons.moon
+                : LucideIcons.sun,
+            size: 19,
+          ),
         ),
-      ),
     ],
   );
   Iterable<Plugin> get matches => config.plugins.where(
     (p) =>
         '${p.name} ${p.id}'.toLowerCase().contains(query.trim().toLowerCase()),
   );
+  void setEnabled(Plugin plugin, bool enabled) => run(() async {
+    await host.enable(plugin.id, enabled);
+    await config.reload();
+  });
   Widget action(IconData icon, String text, VoidCallback tap) =>
       TextButton.icon(
         style: TextButton.styleFrom(backgroundColor: wash),
@@ -942,7 +1002,11 @@ class _CenterState extends State<_Center> {
     };
     return ListView(
       key: ValueKey(p.id),
-      padding: const EdgeInsets.symmetric(vertical: 18),
+      padding: EdgeInsets.only(
+        top: 18,
+        bottom:
+            18 + (config.compact ? MediaQuery.paddingOf(context).bottom : 0.0),
+      ),
       children: [
         Row(
           children: [
@@ -965,12 +1029,7 @@ class _CenterState extends State<_Center> {
             ),
             Switch(
               value: p.enabled,
-              onChanged: busy
-                  ? null
-                  : (v) => run(() async {
-                      await host.enable(p.id, v);
-                      await config.reload();
-                    }),
+              onChanged: busy ? null : (value) => setEnabled(p, value),
             ),
           ],
         ),
@@ -1311,91 +1370,111 @@ class _CenterState extends State<_Center> {
         matches.where((p) => p.id == pluginId).firstOrNull ??
         matches.firstOrNull;
     final empty = subscribed ? feed == null : current == null && marked.isEmpty;
-    return Stack(
-      children: [
-        Positioned(
-          left: 15,
-          top: 136,
-          width: config.rail - 30,
-          bottom: 14,
-          child: rail(current),
-        ),
-        Positioned(
-          left: config.rail,
-          top: 51,
-          right: 10,
-          bottom: 10,
-          child: Material(
-            color: Theme.of(context).colorScheme.surface,
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(28, 22, 28, 14),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      title(
-                        marked.isEmpty ? '插件中心' : '已选 ${marked.length} 项',
-                        20,
-                      ),
-                      const Spacer(),
-                      if (busy)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 16),
-                          child: SizedBox.square(
-                            dimension: 16,
-                            child: CircularProgressIndicator(
-                              color: ink,
-                              strokeWidth: 2,
-                            ),
-                          ),
-                        ),
-                      if (marked.isNotEmpty) ...[
-                        TextButton(
-                          onPressed: busy ? null : () => setState(marked.clear),
-                          child: const Text('取消'),
-                        ),
-                        FilledButton.icon(
-                          onPressed: busy ? null : () => run(deleteMarked),
-                          icon: const Icon(LucideIcons.trash2, size: 16),
-                          label: const Text('批量移除'),
-                        ),
-                      ] else
-                        FilledButton.icon(
-                          onPressed: busy ? null : add,
-                          icon: const Icon(LucideIcons.plus, size: 17),
-                          label: const Text('添加'),
-                        ),
-                    ],
+    final compactList =
+        config.compact && (subscribed ? feedId == null : pluginId == null);
+    final content = Material(
+      color: config.compact
+          ? Colors.transparent
+          : Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: config.compact
+            ? const EdgeInsets.fromLTRB(0, 4, 0, 0)
+            : const EdgeInsets.fromLTRB(28, 22, 28, 14),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                if (config.compact && !compactList)
+                  IconButton(
+                    tooltip: '返回插件列表',
+                    onPressed: () => setState(() {
+                      pluginId = feedId = null;
+                      message = null;
+                    }),
+                    icon: const Icon(LucideIcons.chevronLeft),
                   ),
-                  if (message != null)
-                    Container(
-                      margin: const EdgeInsets.only(top: 12),
-                      padding: const EdgeInsets.only(left: 12),
-                      decoration: BoxDecoration(
-                        color: wash,
-                        borderRadius: radius,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxHeight: 85),
-                              child: SingleChildScrollView(
-                                child: SelectableText(message!),
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: '关闭',
-                            onPressed: () => setState(() => message = null),
-                            icon: const Icon(LucideIcons.x, size: 16),
-                          ),
-                        ],
+                Expanded(
+                  child: title(
+                    marked.isEmpty ? '插件中心' : '已选 ${marked.length} 项',
+                    config.compact ? 23 : 20,
+                  ),
+                ),
+                if (busy)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 16),
+                    child: SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        color: ink,
+                        strokeWidth: 2,
                       ),
                     ),
-                  Expanded(
-                    child: AnimatedSwitcher(
+                  ),
+                if (marked.isNotEmpty) ...[
+                  TextButton(
+                    onPressed: busy ? null : () => setState(marked.clear),
+                    child: const Text('取消'),
+                  ),
+                  FilledButton.icon(
+                    onPressed: busy ? null : () => run(deleteMarked),
+                    icon: const Icon(LucideIcons.trash2, size: 16),
+                    label: const Text('批量移除'),
+                  ),
+                ] else if (config.compact) ...[
+                  if (compactList && !subscribed && config.plugins.isNotEmpty)
+                    IconButton(
+                      tooltip: searching ? '关闭搜索' : '搜索插件',
+                      color: ink,
+                      onPressed: () => setState(() {
+                        searching = !searching;
+                        if (!searching) query = '';
+                      }),
+                      icon: Icon(
+                        searching ? LucideIcons.x : LucideIcons.search,
+                        size: 21,
+                      ),
+                    ),
+                  IconButton.filled(
+                    tooltip: '添加',
+                    onPressed: busy ? null : add,
+                    icon: const Icon(LucideIcons.plus, size: 22),
+                  ),
+                ] else
+                  FilledButton.icon(
+                    onPressed: busy ? null : add,
+                    icon: const Icon(LucideIcons.plus, size: 17),
+                    label: const Text('添加'),
+                  ),
+              ],
+            ),
+            if (message != null)
+              Container(
+                margin: const EdgeInsets.only(top: 12),
+                padding: const EdgeInsets.only(left: 12),
+                decoration: BoxDecoration(color: wash, borderRadius: radius),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 85),
+                        child: SingleChildScrollView(
+                          child: SelectableText(message!),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => setState(() => message = null),
+                      icon: const Icon(LucideIcons.x, size: 16),
+                    ),
+                  ],
+                ),
+              ),
+            Expanded(
+              child: compactList
+                  ? rail(null)
+                  : AnimatedSwitcher(
                       duration: Duration(
                         milliseconds: MediaQuery.disableAnimationsOf(context)
                             ? 0
@@ -1451,11 +1530,27 @@ class _CenterState extends State<_Center> {
                             )
                           : detail(current!),
                     ),
-                  ),
-                ],
-              ),
             ),
-          ),
+          ],
+        ),
+      ),
+    );
+    if (config.compact) return content;
+    return Stack(
+      children: [
+        Positioned(
+          left: 15,
+          top: 136,
+          width: config.rail - 30,
+          bottom: 14,
+          child: rail(current),
+        ),
+        Positioned(
+          left: config.rail,
+          top: 51,
+          right: 10,
+          bottom: 10,
+          child: content,
         ),
       ],
     );

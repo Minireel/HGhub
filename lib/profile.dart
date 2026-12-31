@@ -8,12 +8,16 @@ class Profile extends StatefulWidget {
     required this.toggle,
     required this.play,
     required this.playing,
+    this.compact = false,
+    this.manage,
   });
   final Hpp host;
   final double rail;
   final VoidCallback toggle;
   final ValueChanged<PlaybackSession> play;
   final bool playing;
+  final bool compact;
+  final VoidCallback? manage;
   @override
   State<Profile> createState() => _ProfileState();
 }
@@ -26,9 +30,17 @@ class _ProfileState extends State<Profile> {
     LucideIcons.history,
     LucideIcons.slidersHorizontal,
   ];
-  int page = 0;
+  late int page = widget.compact ? 2 : 0;
+  bool managing = false;
   final pages = <int>[];
   bool back() {
+    if (managing) {
+      setState(() {
+        managing = false;
+        selected.clear();
+      });
+      return true;
+    }
     if (pages.isEmpty) return false;
     setState(() {
       page = pages.removeLast();
@@ -101,6 +113,7 @@ class _ProfileState extends State<Profile> {
         await widget.host.removeHistory(items.skip(i).take(500).toList());
       }
       selected.clear();
+      managing = false;
       if (mounted) await reload();
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -144,32 +157,236 @@ class _ProfileState extends State<Profile> {
         .toList();
     int time(Json e) => page == 1 ? e['updatedAt'] : e['lastProgress']['at'];
     rows.sort((a, b) => time(b).compareTo(time(a)));
-    return Column(
-      children: [
-        Row(
-          children: [
-            label(names[page], 22, bold: true),
-            const Spacer(),
-            if (page == 2 && rows.isNotEmpty) ...[
-              if (selected.isNotEmpty)
-                TextButton(
-                  onPressed: () => setState(selected.clear),
-                  child: const Text('取消选择'),
-                ),
-              TextButton(
-                onPressed: () => remove(
-                  selected.isEmpty
-                      ? rows
-                      : rows.where((e) => selected.contains(keyOf(e))).toList(),
-                ),
-                child: Text(
-                  selected.isEmpty ? '清空历史' : '删除所选 (${selected.length})',
+    Widget buildItem(BuildContext context, int i) {
+      final e = rows[i];
+      final Json item = e['item'];
+      final Json? last = e['lastProgress'];
+      final plugin = plugins[e['pluginId']];
+      final available = plugin != null && plugin.supports('media.getDetail');
+      final num duration = last?['durationSec'] ?? 0;
+      final elapsed = Duration(seconds: (last?['positionSec'] ?? 0).floor());
+      final at = elapsed.toString().split('.').first;
+      Future<void> toggleFavorite() async {
+        try {
+          await widget.host.favorite(e['pluginId'], item, !e['favorite']);
+          if (mounted) await reload();
+        } catch (ex) {
+          if (mounted) {
+            setState(() => error = ex.toString());
+          }
+        }
+      }
+
+      if (widget.compact) {
+        final checked = selected.contains(keyOf(e));
+        return InkWell(
+          onTap: managing
+              ? () => setState(() {
+                  if (checked) {
+                    selected.remove(keyOf(e));
+                  } else {
+                    selected.add(keyOf(e));
+                  }
+                })
+              : available
+              ? () => open(e, plugin)
+              : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(color: shade),
+                      if (available && item['cover'] != null)
+                        _LibraryCover(
+                          host: widget.host,
+                          plugin: plugin.id,
+                          cover: item['cover'],
+                          key: ValueKey(keyOf(e)),
+                        )
+                      else
+                        Icon(available ? LucideIcons.film : LucideIcons.unplug),
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: managing
+                            ? Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Icon(
+                                  checked
+                                      ? Icons.check_circle
+                                      : Icons.circle_outlined,
+                                  color: white,
+                                  shadows: const [Shadow(blurRadius: 6)],
+                                ),
+                              )
+                            : IconButton(
+                                tooltip: e['favorite'] ? '取消收藏' : '收藏',
+                                onPressed: toggleFavorite,
+                                icon: Icon(
+                                  e['favorite'] ? Icons.star : LucideIcons.star,
+                                  size: 18,
+                                  color: white,
+                                  shadows: const [Shadow(blurRadius: 6)],
+                                ),
+                              ),
+                      ),
+                      if (duration > 0)
+                        Positioned(
+                          bottom: 0,
+                          left: 0,
+                          right: 0,
+                          child: LinearProgressIndicator(
+                            value: (last!['positionSec'] / duration).clamp(
+                              0.0,
+                              1.0,
+                            ),
+                            minHeight: 3,
+                            color: white,
+                            backgroundColor: Colors.black38,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
+              const SizedBox(height: 6),
+              label(item['title'], 14, bold: true),
+              label(
+                !available
+                    ? '来源不可用'
+                    : last == null
+                    ? plugin.name
+                    : last['completed'] == true
+                    ? '已看完'
+                    : '已看至 $at',
+                11,
+                color: Theme.of(context).hintColor,
+              ),
             ],
-          ],
+          ),
+        );
+      }
+      return Material(
+        color: shade,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: available ? () => open(e, plugin) : null,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                if (page == 2)
+                  Checkbox(
+                    value: selected.contains(keyOf(e)),
+                    onChanged: (v) => setState(() {
+                      if (v!) {
+                        selected.add(keyOf(e));
+                      } else {
+                        selected.remove(keyOf(e));
+                      }
+                    }),
+                  ),
+                if (available && item['cover'] != null)
+                  _LibraryCover(
+                    host: widget.host,
+                    plugin: plugin.id,
+                    cover: item['cover'],
+                    key: ValueKey(keyOf(e)),
+                  )
+                else
+                  SizedBox(
+                    width: 58,
+                    height: 78,
+                    child: Icon(
+                      available ? LucideIcons.film : LucideIcons.unplug,
+                    ),
+                  ),
+                gap,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      label(item['title'], 16, bold: true),
+                      const SizedBox(height: 8),
+                      label(
+                        [
+                          plugin?.name ?? e['pluginId'],
+                          if (!available) '来源不可用',
+                          if (last != null)
+                            last['completed'] == true ? '已看完' : '已看至 $at',
+                        ].join('  ·  '),
+                        13,
+                        color: Theme.of(context).hintColor,
+                      ),
+                      if (duration > 0) ...[
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: 180,
+                          child: LinearProgressIndicator(
+                            value: (last!['positionSec'] / duration).clamp(
+                              0.0,
+                              1.0,
+                            ),
+                            minHeight: 3,
+                            color: Theme.of(context).colorScheme.onSurface,
+                            backgroundColor: shade,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: e['favorite'] ? '取消收藏' : '收藏',
+                  icon: Icon(
+                    e['favorite'] ? Icons.star : LucideIcons.star,
+                    size: 20,
+                  ),
+                  onPressed: toggleFavorite,
+                ),
+                if (available) const Icon(LucideIcons.chevronRight, size: 18),
+              ],
+            ),
+          ),
         ),
-        const SizedBox(height: 22),
+      );
+    }
+
+    return Column(
+      children: [
+        if (!widget.compact || managing)
+          Row(
+            children: [
+              if (!widget.compact) label(names[page], 22, bold: true),
+              const Spacer(),
+              if (page == 2 && rows.isNotEmpty) ...[
+                if (selected.isNotEmpty)
+                  TextButton(
+                    onPressed: () => setState(selected.clear),
+                    child: const Text('取消选择'),
+                  ),
+                TextButton(
+                  onPressed: () => remove(
+                    selected.isEmpty
+                        ? rows
+                        : rows
+                              .where((e) => selected.contains(keyOf(e)))
+                              .toList(),
+                  ),
+                  child: Text(
+                    selected.isEmpty ? '清空历史' : '删除所选 (${selected.length})',
+                  ),
+                ),
+              ],
+            ],
+          ),
+        if (!widget.compact) const SizedBox(height: 22),
         Expanded(
           child: rows.isEmpty
               ? Center(
@@ -186,127 +403,23 @@ class _ProfileState extends State<Profile> {
                     ],
                   ),
                 )
+              : widget.compact
+              ? GridView.builder(
+                  key: PageStorageKey(page),
+                  itemCount: rows.length,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 128,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 16,
+                    childAspectRatio: .54,
+                  ),
+                  itemBuilder: buildItem,
+                )
               : ListView.separated(
                   key: PageStorageKey(page),
                   itemCount: rows.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (_, i) {
-                    final e = rows[i];
-                    final Json item = e['item'];
-                    final Json? last = e['lastProgress'];
-                    final plugin = plugins[e['pluginId']];
-                    final available =
-                        plugin != null && plugin.supports('media.getDetail');
-                    final num duration = last?['durationSec'] ?? 0;
-                    final elapsed = Duration(
-                      seconds: (last?['positionSec'] ?? 0).floor(),
-                    );
-                    final at = elapsed.toString().split('.').first;
-                    return Material(
-                      color: shade,
-                      borderRadius: BorderRadius.circular(12),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: available ? () => open(e, plugin) : null,
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                            children: [
-                              if (page == 2)
-                                Checkbox(
-                                  value: selected.contains(keyOf(e)),
-                                  onChanged: (v) => setState(() {
-                                    if (v!) {
-                                      selected.add(keyOf(e));
-                                    } else {
-                                      selected.remove(keyOf(e));
-                                    }
-                                  }),
-                                ),
-                              if (available && item['cover'] != null)
-                                _LibraryCover(
-                                  host: widget.host,
-                                  plugin: plugin.id,
-                                  cover: item['cover'],
-                                  key: ValueKey(keyOf(e)),
-                                )
-                              else
-                                SizedBox(
-                                  width: 58,
-                                  height: 78,
-                                  child: Icon(
-                                    available
-                                        ? LucideIcons.film
-                                        : LucideIcons.unplug,
-                                  ),
-                                ),
-                              gap,
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    label(item['title'], 16, bold: true),
-                                    const SizedBox(height: 8),
-                                    label(
-                                      [
-                                        plugin?.name ?? e['pluginId'],
-                                        if (!available) '来源不可用',
-                                        if (last != null)
-                                          last['completed'] == true
-                                              ? '已看完'
-                                              : '已看至 $at',
-                                      ].join('  ·  '),
-                                      13,
-                                      color: Theme.of(context).hintColor,
-                                    ),
-                                    if (duration > 0) ...[
-                                      const SizedBox(height: 12),
-                                      SizedBox(
-                                        width: 180,
-                                        child: LinearProgressIndicator(
-                                          value:
-                                              (last!['positionSec'] / duration)
-                                                  .clamp(0.0, 1.0),
-                                          minHeight: 3,
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurface,
-                                          backgroundColor: shade,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: e['favorite'] ? '取消收藏' : '收藏',
-                                icon: Icon(
-                                  e['favorite'] ? Icons.star : LucideIcons.star,
-                                  size: 20,
-                                ),
-                                onPressed: () async {
-                                  try {
-                                    await widget.host.favorite(
-                                      e['pluginId'],
-                                      item,
-                                      !e['favorite'],
-                                    );
-                                    if (mounted) await reload();
-                                  } catch (ex) {
-                                    if (mounted) {
-                                      setState(() => error = ex.toString());
-                                    }
-                                  }
-                                },
-                              ),
-                              if (available)
-                                const Icon(LucideIcons.chevronRight, size: 18),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
+                  itemBuilder: buildItem,
                 ),
         ),
       ],
@@ -316,8 +429,103 @@ class _ProfileState extends State<Profile> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final fg = dark ? white : ink;
+    final scheme = Theme.of(context).colorScheme;
+    final fg = scheme.onSurface;
     final shade = fg.withValues(alpha: .06);
+    if (widget.compact) {
+      final items = visible;
+      final watching = items
+          .where(
+            (e) =>
+                e['lastProgress'] != null &&
+                e['lastProgress']['completed'] != true,
+          )
+          .length;
+      final watched = items
+          .where((e) => e['lastProgress']?['completed'] == true)
+          .length;
+      final favorites = items.where((e) => e['favorite'] == true).length;
+      return Column(
+        children: [
+          Row(
+            children: [
+              Expanded(child: label('我的', 23, bold: true)),
+              if (widget.manage != null)
+                icon(LucideIcons.puzzle, widget.manage!, '插件管理'),
+              icon(
+                dark ? LucideIcons.sun : LucideIcons.moon,
+                widget.toggle,
+                '切换主题',
+              ),
+            ],
+          ),
+          if (MediaQuery.orientationOf(context) == Orientation.portrait)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Row(
+                children: [
+                  for (final (name, count) in [
+                    ('在看', watching),
+                    ('看完', watched),
+                    ('收藏', favorites),
+                  ])
+                    Expanded(
+                      child: Column(
+                        spacing: 4,
+                        children: [
+                          label(
+                            entries == null ? '–' : '$count',
+                            23,
+                            bold: true,
+                          ),
+                          label(name, 12, color: fg.withValues(alpha: .6)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          Row(
+            children: [
+              for (final (i, name) in [(2, '历史'), (1, '收藏'), (3, '设置')])
+                TextButton(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.only(right: 18),
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: () => setState(() {
+                    page = i;
+                    selected.clear();
+                    managing = false;
+                  }),
+                  child: label(
+                    name,
+                    16,
+                    bold: page == i,
+                    color: page == i
+                        ? Theme.of(context).colorScheme.primary
+                        : fg.withValues(alpha: .52),
+                  ),
+                ),
+              const Spacer(),
+              if (page == 2 && watching + watched > 0)
+                TextButton(
+                  onPressed: () => setState(() {
+                    managing = !managing;
+                    selected.clear();
+                  }),
+                  child: Text(managing ? '完成' : '管理'),
+                ),
+            ],
+          ),
+          Expanded(
+            child: page == 3
+                ? SettingsPage(host: widget.host, entries: items, mobile: true)
+                : library(shade),
+          ),
+        ],
+      );
+    }
     return Stack(
       children: [
         Positioned(
@@ -338,7 +546,11 @@ class _ProfileState extends State<Profile> {
                   child: button(
                     Row(
                       children: [
-                        Icon(icons[i], size: 19),
+                        Icon(
+                          icons[i],
+                          size: 19,
+                          color: i == page ? scheme.primary : null,
+                        ),
                         gap,
                         label(name, 16, bold: i == page),
                       ],
@@ -349,7 +561,9 @@ class _ProfileState extends State<Profile> {
                       selected.clear();
                     }),
                     pad: 14,
-                    fill: i == page ? fg.withValues(alpha: .13) : null,
+                    fill: i == page
+                        ? scheme.primary.withValues(alpha: .13)
+                        : null,
                   ),
                 ),
               const Spacer(),
@@ -367,7 +581,7 @@ class _ProfileState extends State<Profile> {
           right: 10,
           bottom: 10,
           child: Material(
-            color: dark ? const Color(0xff1c1c1e) : const Color(0xfffcfcfc),
+            color: scheme.surface,
             borderRadius: BorderRadius.circular(12),
             clipBehavior: Clip.antiAlias,
             child: page == 3
@@ -430,7 +644,7 @@ class _LibraryCoverState extends State<_LibraryCover> {
               ? Image.network(
                   result.data!,
                   fit: BoxFit.cover,
-                  cacheWidth: 160,
+                  cacheWidth: 320,
                   errorBuilder: (_, _, _) => fallback,
                 )
               : fallback;

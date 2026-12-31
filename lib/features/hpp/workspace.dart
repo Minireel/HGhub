@@ -14,7 +14,7 @@ import 'plugin_center.dart';
 import 'catalog.dart';
 import 'search.dart';
 
-Future<Hpp> openWindowsHost() async {
+Future<Hpp> openPlaybackHost(String directory, String library) async {
   kit.MediaKit.ensureInitialized();
   final probe = kit.Player();
   final List<String> codecs;
@@ -28,13 +28,17 @@ Future<Hpp> openWindowsHost() async {
     await probe.dispose();
   }
   return Hpp.open(
-    '${Platform.environment['LOCALAPPDATA']!}\\HGhubFlutter\\hpp',
-    library:
-        '${File(Platform.resolvedExecutable).parent.path}\\hpp_flutter.dll',
+    directory,
+    library: library,
     codecs: codecs,
     formats: codecs.isEmpty ? [] : ['progressive'],
   );
 }
+
+Future<Hpp> openWindowsHost() => openPlaybackHost(
+  '${Platform.environment['LOCALAPPDATA']!}\\HGhubFlutter\\hpp',
+  '${File(Platform.resolvedExecutable).parent.path}\\hpp_flutter.dll',
+);
 
 class HppWorkspace extends StatefulWidget {
   const HppWorkspace({
@@ -168,7 +172,7 @@ class _WorkspaceState extends State<HppWorkspace> {
         .where((p) => selected?.contains(p.id) ?? true)
         .toList();
     final full = checked.length == available.length;
-    final ink = dark ? Colors.white : const Color(0xff191919);
+    final ink = theme.colorScheme.primary;
     return Stack(
       children: [
         Positioned(
@@ -255,9 +259,7 @@ class _WorkspaceState extends State<HppWorkspace> {
                                     right: 2,
                                   ),
                                   activeColor: ink,
-                                  checkColor: dark
-                                      ? Colors.black
-                                      : Colors.white,
+                                  checkColor: theme.colorScheme.onPrimary,
                                   dense: true,
                                   title: Text(
                                     p.name,
@@ -301,7 +303,7 @@ class _WorkspaceState extends State<HppWorkspace> {
           top: 51,
           bottom: 5,
           child: Material(
-            color: dark ? const Color(0xff202023) : Colors.white,
+            color: theme.colorScheme.surface,
             clipBehavior: Clip.antiAlias,
             borderRadius: BorderRadius.circular(12),
             child: error != null

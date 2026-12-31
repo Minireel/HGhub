@@ -137,8 +137,8 @@ class _IntroPainter extends CustomPainter {
       height: w * 62 / 220,
     );
     var rect = start;
-    if (fly > 0) {
-      final box = target.currentContext!.findRenderObject()! as RenderBox;
+    final box = target.currentContext?.findRenderObject();
+    if (fly > 0 && box is RenderBox) {
       final destination = Rect.fromPoints(
         box.localToGlobal(Offset.zero),
         box.localToGlobal(box.size.bottomRight(Offset.zero)),

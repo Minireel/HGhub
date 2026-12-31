@@ -67,7 +67,12 @@ class MediaResults {
     }
   }
 
-  Widget poster(BuildContext context, Json item, VoidCallback onTap) {
+  Widget poster(
+    BuildContext context,
+    Json item,
+    VoidCallback onTap, {
+    bool compact = false,
+  }) {
     final ink = Theme.of(context).colorScheme.onSurface;
     final url = covers[item['id']];
     final fallback = ColoredBox(
@@ -82,15 +87,21 @@ class MediaResults {
     );
     return Material(
       key: ValueKey((plugin.id, item['id'])),
-      color: ink.withValues(
-        alpha: Theme.of(context).brightness == Brightness.dark ? 0.082 : 0.055,
-      ),
+      color: compact
+          ? Colors.transparent
+          : ink.withValues(
+              alpha: Theme.of(context).brightness == Brightness.dark
+                  ? 0.082
+                  : 0.055,
+            ),
       borderRadius: BorderRadius.circular(12),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(5, 5, 5, 0),
+          padding: compact
+              ? EdgeInsets.zero
+              : const EdgeInsets.fromLTRB(5, 5, 5, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -139,10 +150,9 @@ class MediaResults {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 4,
-                  vertical: 10,
-                ),
+                padding: compact
+                    ? const EdgeInsets.fromLTRB(1, 6, 1, 2)
+                    : const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
                 child: Text(
                   item['title'],
                   maxLines: 1,

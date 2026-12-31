@@ -97,7 +97,7 @@ class PlaybackSession {
     return false;
   }
 
-  Future<PlaybackSession?> nextEpisode() async {
+  Future<PlaybackSession?> adjacentEpisode(int direction) async {
     if (key.playlist == null) return null;
     final playlist = (item['playlists'] as List).cast<Json>().firstWhere(
       (p) => p['id'] == key.playlist,
@@ -105,7 +105,8 @@ class PlaybackSession {
     final rows = (playlist['episodes'] as List).cast<Json>();
     final i = rows.indexWhere((e) => e['id'] == key.episode);
     if (i < 0 || closed) return null;
-    if (i + 1 == rows.length && playlist['next'] != null) {
+    final target = i + direction;
+    if (target == rows.length && playlist['next'] != null) {
       final request = host.requestId();
       refreshing = request;
       try {
@@ -128,8 +129,10 @@ class PlaybackSession {
         refreshing = null;
       }
     }
-    if (i + 1 >= rows.length || rows[i + 1]['locked'] == true) return null;
-    final episode = rows[i + 1];
+    if (target < 0 || target >= rows.length || rows[target]['locked'] == true) {
+      return null;
+    }
+    final episode = rows[target];
     final next = EpisodeKey(key.plugin, key.media, key.playlist, episode['id']);
     final prior = await host.progress(next);
     if (closed) return null;

@@ -106,11 +106,17 @@ class HomeFeed extends StatefulWidget {
     required this.manage,
     this.more,
     this.active = true,
+    this.initialPlugins,
+    this.onSearch,
+    this.onClean,
   });
   final Hpp host;
+  final List<Plugin>? initialPlugins;
   final bool full, active;
   final VoidCallback onFull, manage;
   final VoidCallback? more;
+  final VoidCallback? onSearch;
+  final ValueChanged<bool>? onClean;
   @override
   State<HomeFeed> createState() => _HomeFeedState();
 }
@@ -130,7 +136,7 @@ class _HomeFeedState extends State<HomeFeed> {
   @override
   void initState() {
     super.initState();
-    if (widget.active) load();
+    if (widget.active) load(widget.initialPlugins);
   }
 
   @override
@@ -154,13 +160,15 @@ class _HomeFeedState extends State<HomeFeed> {
     super.dispose();
   }
 
-  Future<void> load() async {
+  Future<void> load([List<Plugin>? initialPlugins]) async {
     setState(() {
       failure = null;
       available = null;
     });
     try {
-      final plugins = (await host.list()).where(canRecommend).toList();
+      final plugins = (initialPlugins ?? await host.list())
+          .where(canRecommend)
+          .toList();
       if (!mounted) return;
       setState(() {
         available = plugins;
@@ -270,6 +278,7 @@ class _HomeFeedState extends State<HomeFeed> {
   Future<void> open(int i) async {
     if (request case final old?) host.cancel(old);
     final id = host.requestId();
+    widget.onClean?.call(false);
     setState(() {
       index = i;
       request = id;
@@ -334,7 +343,7 @@ class _HomeFeedState extends State<HomeFeed> {
   }
 
   void turn(int delta) {
-    if (widget.more == null ||
+    if ((widget.more == null && widget.onSearch == null) ||
         locked ||
         !pages.hasClients ||
         pages.position.isScrollingNotifier.value) {
@@ -355,7 +364,12 @@ class _HomeFeedState extends State<HomeFeed> {
       children: [
         if (text.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(120, 0, 120, 18),
+            padding: EdgeInsets.fromLTRB(
+              widget.onSearch == null ? 120 : 24,
+              0,
+              widget.onSearch == null ? 120 : 24,
+              18,
+            ),
             child: Text(
               text,
               maxLines: 3,
@@ -376,6 +390,30 @@ class _HomeFeedState extends State<HomeFeed> {
   );
   @override
   Widget build(BuildContext context) {
+    final search = widget.onSearch;
+    if (search == null) return stage();
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        stage(),
+        if (current == null)
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 5,
+            left: 17,
+            right: 10,
+            child: Row(
+              children: [
+                KeyedSubtree(key: Startup.target(context), child: _logo(white)),
+                const Spacer(),
+                icon(LucideIcons.search, search, '搜索', color: white),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget stage() {
     const loading = Center(
       child: CircularProgressIndicator(color: white, strokeWidth: 2),
     );
@@ -432,10 +470,14 @@ class _HomeFeedState extends State<HomeFeed> {
                 allowImplicitScrolling: true,
                 controller: pages,
                 scrollDirection: Axis.vertical,
-                physics: widget.more == null || locked
+                physics:
+                    (widget.more == null && widget.onSearch == null) ||
+                        locked ||
+                        (widget.onSearch != null && widget.full)
                     ? const NeverScrollableScrollPhysics()
                     : null,
                 scrollBehavior: ScrollConfiguration.of(context).copyWith(
+                  scrollbars: false,
                   dragDevices: {
                     PointerDeviceKind.touch,
                     PointerDeviceKind.mouse,
@@ -446,7 +488,24 @@ class _HomeFeedState extends State<HomeFeed> {
 
                 itemBuilder: (context, i) {
                   final work = queue[i];
-                  if (i == index && current != null) {
+                  if (current case final session? when i == index) {
+                    if (widget.onSearch != null) {
+                      return EpisodeSlide(
+                        enabled: widget.full,
+                        child: MobilePlayer(
+                          key: ObjectKey(session),
+                          index: 0,
+                          session: session,
+                          source: work.plugin,
+                          onSearch: widget.onSearch,
+                          onClean: widget.onClean,
+                          onMore: widget.onFull,
+                          full: widget.full,
+                          nextWork: widget.full ? null : () => turn(1),
+                          advance: (s) => setState(() => current = s),
+                        ),
+                      );
+                    }
                     return Player(
                       key: ObjectKey(current),
                       active: widget.active,
@@ -474,24 +533,27 @@ class _HomeFeedState extends State<HomeFeed> {
                 },
               ),
             ),
-            Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerSignal: (event) {
-                if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) {
-                  return;
-                }
-                GestureBinding.instance.pointerSignalResolver.register(event, (
-                  _,
-                ) {
-                  final now = DateTime.now();
-                  final elapsed = now.difference(lastWheel);
-                  lastWheel = now;
-                  if (elapsed.inMilliseconds > 180) {
-                    turn(event.scrollDelta.dy.sign.toInt());
+            if (widget.onSearch == null)
+              Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerSignal: (event) {
+                  if (event is! PointerScrollEvent ||
+                      event.scrollDelta.dy == 0) {
+                    return;
                   }
-                });
-              },
-            ),
+                  GestureBinding.instance.pointerSignalResolver.register(
+                    event,
+                    (_) {
+                      final now = DateTime.now();
+                      final elapsed = now.difference(lastWheel);
+                      lastWheel = now;
+                      if (elapsed.inMilliseconds > 180) {
+                        turn(event.scrollDelta.dy.sign.toInt());
+                      }
+                    },
+                  );
+                },
+              ),
             if (widget.more != null && !locked && !widget.full)
               Positioned(
                 right: 24,

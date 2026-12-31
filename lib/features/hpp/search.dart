@@ -17,10 +17,12 @@ class SourceSearch extends StatefulWidget {
     required this.hpp,
     required this.plugins,
     required this.play,
+    this.onBack,
   });
   final Hpp hpp;
   final List<Plugin> plugins;
   final ValueChanged<PlaybackSession> play;
+  final VoidCallback? onBack;
   @override
   State<SourceSearch> createState() => SourceSearchState();
 }
@@ -52,6 +54,91 @@ class SourceSearchState extends State<SourceSearch> {
   MediaResults? _expanded;
   double offset = 0;
   Hpp get hpp => widget.hpp;
+  bool get mobile => widget.onBack != null;
+  List<Plugin> get selectedPlugins {
+    final ids = mobile ? preferences.searchIds : null;
+    return ids == null
+        ? widget.plugins
+        : widget.plugins.where((p) => ids.contains(p.id)).toList();
+  }
+
+  Future<void> chooseSources() async {
+    FocusScope.of(context).unfocus();
+    final draft = selectedPlugins.map((p) => p.id).toSet();
+    final plugins = widget.plugins;
+    final result = await showHGSheet<bool>(
+      context: context,
+      snap: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (context, update) => SafeArea(
+          top: false,
+          minimum: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      '搜索来源',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => update(() {
+                      if (draft.length == plugins.length) {
+                        draft.clear();
+                      } else {
+                        draft.addAll(plugins.map((p) => p.id));
+                      }
+                    }),
+                    child: Text(draft.length == plugins.length ? '取消全选' : '全选'),
+                  ),
+                ],
+              ),
+              Expanded(
+                child: ListView(
+                  primary: true,
+                  padding: EdgeInsets.zero,
+                  children: [
+                    for (final p in plugins)
+                      CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(p.name),
+                        value: draft.contains(p.id),
+                        onChanged: (checked) => update(() {
+                          if (checked!) {
+                            draft.add(p.id);
+                          } else {
+                            draft.remove(p.id);
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(child: Text('已选 ${draft.length} 项')),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(sheet, true),
+                    child: const Text('完成'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (result != true || !mounted) return;
+    preferences.set('searchIds', draft.toList());
+    submit(query);
+  }
+
   void reset() {
     for (final s in sources) {
       s.close(hpp);
@@ -85,7 +172,7 @@ class SourceSearchState extends State<SourceSearch> {
       reset();
       query = text.trim();
       if (query.isEmpty) return;
-      for (final plugin in widget.plugins) {
+      for (final plugin in selectedPlugins) {
         sources.add(MediaResults(plugin));
       }
     });
@@ -125,9 +212,7 @@ class SourceSearchState extends State<SourceSearch> {
     });
   }
 
-  Color get ink => Theme.of(context).brightness == Brightness.dark
-      ? Colors.white
-      : const Color(0xff191919);
+  Color get ink => Theme.of(context).colorScheme.onSurface;
   Widget _poster(MediaResults s, Json item) => s.poster(
     context,
     item,
@@ -150,10 +235,13 @@ class SourceSearchState extends State<SourceSearch> {
   );
   Widget _section(MediaResults s, double width) {
     final grid = _expanded != null;
-    const gutter = 44.0;
-    const gap = 22.0;
+    final compact = width < 480;
+    final gutter = compact ? 30.0 : 44.0;
+    final gap = compact ? 8.0 : 22.0;
     final inset = EdgeInsets.symmetric(horizontal: grid ? 0 : gutter);
-    final count = preferences.columns > 0
+    final count = compact
+        ? (width / 120).round().clamp(2, 4)
+        : preferences.columns > 0
         ? preferences.columns
         : ((width - 2 * gutter) / 136).round().clamp(3, 10);
     final start = (s.start ~/ count) * count;
@@ -287,7 +375,7 @@ class SourceSearchState extends State<SourceSearch> {
               shrinkWrap: true,
               primary: false,
               physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 208,
                 mainAxisSpacing: 24,
                 crossAxisSpacing: gap,
@@ -312,9 +400,9 @@ class SourceSearchState extends State<SourceSearch> {
                     ),
                   ),
                 ),
-                const SizedBox(width: gutter - 30),
+                SizedBox(width: gutter - 30),
                 for (var i = start; i < end; i++) ...[
-                  if (i > start) const SizedBox(width: gap),
+                  if (i > start) SizedBox(width: gap),
                   Expanded(
                     child: SizedBox(
                       height: height + caption,
@@ -322,7 +410,7 @@ class SourceSearchState extends State<SourceSearch> {
                     ),
                   ),
                 ],
-                const SizedBox(width: gutter - 30),
+                SizedBox(width: gutter - 30),
                 SizedBox(
                   width: 30,
                   height: height,
@@ -351,41 +439,70 @@ class SourceSearchState extends State<SourceSearch> {
   Widget build(BuildContext context) => Column(
     children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
-        child: TextField(
-          controller: input,
-          autofocus: true,
-          onSubmitted: submit,
-          onChanged: (v) {
-            if (v.trim() != query && query.isNotEmpty) submit('');
-          },
-          cursorColor: ink,
-          decoration: InputDecoration(
-            hintText: widget.plugins.length == 1
-                ? '搜索 ${widget.plugins.single.name}'
-                : '搜索影片',
-            prefixIcon: Icon(LucideIcons.search, color: ink, size: 19),
-            filled: true,
-            fillColor: ink.withValues(alpha: .06),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(11),
-              borderSide: BorderSide.none,
+        padding: mobile
+            ? const EdgeInsets.fromLTRB(4, 8, 6, 10)
+            : const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        child: Row(
+          children: [
+            if (mobile)
+              IconButton(
+                tooltip: '返回',
+                onPressed: widget.onBack,
+                icon: const Icon(LucideIcons.chevronLeft),
+              ),
+            Expanded(
+              child: TextField(
+                controller: input,
+                autofocus: true,
+                onSubmitted: submit,
+                textInputAction: TextInputAction.search,
+                onChanged: (v) {
+                  if (v.trim() != query && query.isNotEmpty) submit('');
+                },
+                cursorColor: Theme.of(context).colorScheme.primary,
+                decoration: InputDecoration(
+                  hintText: widget.plugins.length == 1
+                      ? '搜索 ${widget.plugins.single.name}'
+                      : '搜索影片',
+                  prefixIcon: Icon(LucideIcons.search, color: ink, size: 19),
+                  isDense: mobile,
+                  filled: true,
+                  fillColor: ink.withValues(alpha: .06),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(11),
+                    borderSide: BorderSide.none,
+                  ),
+                  suffixIcon: IconButton(
+                    tooltip: '搜索影片',
+                    onPressed: selectedPlugins.isEmpty
+                        ? null
+                        : () {
+                            FocusScope.of(context).unfocus();
+                            submit(input.text);
+                          },
+                    icon: const Icon(LucideIcons.arrowRight, size: 19),
+                  ),
+                ),
+              ),
             ),
-            suffixIcon: IconButton(
-              tooltip: '搜索影片',
-              onPressed: widget.plugins.isEmpty
-                  ? null
-                  : () => submit(input.text),
-              icon: const Icon(LucideIcons.arrowRight, size: 19),
-            ),
-          ),
+            if (mobile)
+              IconButton(
+                tooltip: '搜索来源',
+                onPressed: widget.plugins.isEmpty ? null : chooseSources,
+                icon: const Icon(LucideIcons.slidersHorizontal, size: 20),
+              ),
+          ],
         ),
       ),
       Expanded(
         child: sources.isEmpty
             ? Center(
                 child: Text(
-                  widget.plugins.isEmpty ? '请勾选搜索来源' : '输入片名，按回车搜索',
+                  widget.plugins.isEmpty
+                      ? '暂无支持搜索的片源'
+                      : selectedPlugins.isEmpty
+                      ? '请选择搜索来源'
+                      : '输入片名搜索',
                   style: TextStyle(color: ink.withValues(alpha: .55)),
                 ),
               )

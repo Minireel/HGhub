@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hghub/features/hpp/plugin_center.dart';
+import 'package:hghub/features/hpp/plugin_tools.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 class _Host extends Fake implements Hpp {
@@ -183,12 +184,16 @@ void main() {
             .onPressed,
         isNull,
       );
-      await t.enterText(find.byType(TextFormField), 'fixture');
+      final authField = find.descendant(
+        of: find.byType(PluginTools),
+        matching: find.byType(TextFormField),
+      );
+      await t.enterText(authField, 'fixture');
       await t.pumpAndSettle();
       await tap('提交');
       expect(find.textContaining('验证失败'), findsOneWidget);
       await tap('提交');
-      await t.enterText(find.byType(TextFormField), '123');
+      await t.enterText(authField, '123');
       await t.pumpAndSettle();
       await tap('完成登录');
       expect(h.submitted.last, {'pwd': 'fixture', 'step': '2', 'otp': '123'});

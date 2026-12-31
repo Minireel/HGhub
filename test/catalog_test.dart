@@ -7,6 +7,7 @@ import 'package:hghub/features/hpp/workspace.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 class _Host extends Fake implements Hpp {
+  List<Json>? groups;
   int serial = 0;
   final trees = <String>[];
   final calls = <Json>[];
@@ -39,19 +40,20 @@ class _Host extends Fake implements Hpp {
   @override
   Future<List<Json>> categories(String id, String request) async {
     trees.add(id);
-    return [
-      for (int i = 0; i < (id == 'A' ? 2 : 80); i++)
-        {
-          'id': 'cat$i',
-          'label': '栏目$i',
-          'children': [
-            {'id': 'child', 'label': '子分类'},
-          ],
-          'sorts': [
-            {'id': 'hot', 'label': '热门'},
-          ],
-        },
-    ];
+    return groups ??
+        [
+          for (int i = 0; i < (id == 'A' ? 2 : 80); i++)
+            {
+              'id': 'cat$i',
+              'label': '栏目$i',
+              'children': [
+                {'id': 'child', 'label': '子分类'},
+              ],
+              'sorts': [
+                {'id': 'hot', 'label': '热门'},
+              ],
+            },
+        ];
   }
 
   @override
@@ -107,6 +109,84 @@ class _Host extends Fake implements Hpp {
 }
 
 void main() {
+  for (final nested in [true, false]) {
+    testWidgets('Single parent stays implicit with children=$nested', (
+      t,
+    ) async {
+      final host = _Host()
+        ..groups = [
+          {
+            'id': 'root',
+            'label': '全部短剧',
+            if (nested)
+              'children': [
+                {'id': 'child', 'label': '子分类'},
+              ],
+          },
+        ];
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Catalog(
+              host: host,
+              plugin: (await host.list()).first,
+              compact: true,
+              play: (_) {},
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('全部短剧'), findsNothing);
+      expect(find.text('A-root'), findsOneWidget);
+      expect(find.text('全部'), nested ? findsOneWidget : findsNothing);
+      if (nested) {
+        await t.tap(find.text('子分类'));
+        await t.pumpAndSettle();
+        expect(find.text('A-child'), findsOneWidget);
+        await t.tap(find.text('全部'));
+        await t.pumpAndSettle();
+        expect(find.text('A-root'), findsOneWidget);
+      }
+    });
+  }
+  testWidgets('Compact catalog at phone width', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 640);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    final host = _Host();
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Catalog(
+            host: host,
+            plugin: (await host.list()).first,
+            compact: true,
+            play: (_) {},
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('A-cat0').hitTestable(), findsOneWidget);
+    expect(find.text('2026'), findsNothing);
+    await t.tap(find.text('年份'));
+    await t.pumpAndSettle();
+    for (final year in ['2025', '2026']) {
+      await t.tap(find.text(year).last);
+      await t.pumpAndSettle();
+    }
+    expect(host.calls.last['filters'], {
+      'year': ['2025', '2026'],
+    });
+    await t.tap(find.text('重置'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('完成'));
+    await t.pumpAndSettle();
+    expect(find.text('年份'), findsOneWidget);
+    expect(find.text('2025'), findsNothing);
+  });
   testWidgets('Catalog derives filters, retries cursors and isolates plugins', (
     t,
   ) async {

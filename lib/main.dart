@@ -23,9 +23,11 @@ import 'preferences.dart';
 import 'overlays.dart';
 import 'features/hpp/search.dart';
 import 'features/hpp/catalog.dart';
+import 'features/hpp/plugin_center.dart';
 import 'features/hpp/workspace.dart';
 import 'playback/session.dart';
 import 'playback/local_playback.dart';
+part 'appearance.dart';
 part 'profile.dart';
 part 'settings.dart';
 part 'startup.dart';
@@ -34,6 +36,7 @@ part 'player.dart';
 part 'home.dart';
 part 'mobile.dart';
 part 'mobile_player.dart';
+part 'episode_slide.dart';
 
 const window = MethodChannel('hghub/window');
 const ink = Color(0xff101010), paper = Color(0xfff1eeeb), white = Colors.white;
@@ -54,19 +57,29 @@ Future<void> main(List<String> arguments) async {
     sample = File(arguments.last).absolute;
   }
   WidgetsFlutterBinding.ensureInitialized();
-  preferences.open(
+  final (directory, dark, accent, signature) = await (
     Platform.isAndroid
-        ? (await window.invokeMethod<String>('dataDirectory'))!
-        : '${Platform.environment['LOCALAPPDATA']}/HGhubFlutter',
-  );
-  final theme = window.invokeMethod<bool>('readDark');
-  final signature = await Signature.load();
+        ? window.invokeMethod<String>('dataDirectory')
+        : Future.value('${Platform.environment['LOCALAPPDATA']}/HGhubFlutter'),
+    window.invokeMethod<bool>('readDark'),
+    window.invokeMethod<int>('accent'),
+    Signature.load(),
+  ).wait;
+  preferences.open(directory!);
+  _systemSeed = accent;
   runApp(
     HubApp(
-      dark: (await theme)!,
+      dark: dark!,
       signature: signature,
       sample: sample,
-      openHost: Platform.isWindows ? openWindowsHost : null,
+      openHost: Platform.isAndroid
+          ? () async => openPlaybackHost(
+              (await window.invokeMethod<String>('openHpp'))!,
+              'libhpp_flutter.so',
+            )
+          : Platform.isWindows
+          ? openWindowsHost
+          : null,
     ),
   );
 }
@@ -96,7 +109,7 @@ class _HubAppState extends State<HubApp> with WidgetsBindingObserver {
           Brightness.dark,
     _ => widget.dark,
   };
-  late bool previous = widget.dark;
+  late bool? previous = widget.dark;
   @override
   void initState() {
     super.initState();
@@ -106,15 +119,25 @@ class _HubAppState extends State<HubApp> with WidgetsBindingObserver {
   }
 
   void syncTheme() {
-    if (previous != dark) {
-      previous = dark;
-      window.invokeMethod<bool>('dark', dark);
+    final mode = Platform.isAndroid && preferences.theme == 'system'
+        ? null
+        : dark;
+    if (previous != mode) {
+      previous = mode;
+      window.invokeMethod<bool>('dark', mode);
     }
   }
 
   void changed() {
     syncTheme();
     setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) async {
+    if (state != AppLifecycleState.resumed) return;
+    final value = await window.invokeMethod<int>('accent');
+    if (mounted && value != _systemSeed) setState(() => _systemSeed = value);
   }
 
   @override
@@ -132,26 +155,37 @@ class _HubAppState extends State<HubApp> with WidgetsBindingObserver {
   void toggle() => preferences.set('theme', dark ? 'light' : 'dark');
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      brightness: dark ? Brightness.dark : Brightness.light,
-      fontFamily: Platform.isWindows ? 'Microsoft YaHei UI' : null,
-      scaffoldBackgroundColor: Colors.transparent,
-      popupMenuTheme: hgMenuTheme(dark),
-      splashFactory: NoSplash.splashFactory,
-    ),
-    home: Startup(
-      signature: widget.signature,
-      child: Platform.isAndroid
-          ? MobilePreview(toggle: toggle)
-          : Preview(
-              toggle: toggle,
-              sample: widget.sample,
-              openHost: widget.openHost,
-            ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final scheme = hubColors(
+      dark: dark,
+      seed: preferences.seed,
+      systemSeed: _systemSeed,
+      style: preferences.colorStyle,
+      pureBlack: preferences.pureBlack,
+    );
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: dark ? Brightness.dark : Brightness.light,
+        colorScheme: scheme,
+        fontFamily: Platform.isWindows ? 'Microsoft YaHei UI' : null,
+        scaffoldBackgroundColor: Colors.transparent,
+        popupMenuTheme: hgMenuTheme(dark)
+            .copyWith(color: scheme.surfaceContainerHigh),
+        splashFactory: NoSplash.splashFactory,
+      ),
+      home: Startup(
+        signature: widget.signature,
+        child: Platform.isAndroid
+            ? MobilePreview(toggle: toggle, openHost: widget.openHost)
+            : Preview(
+                toggle: toggle,
+                sample: widget.sample,
+                openHost: widget.openHost,
+              ),
+      ),
+    );
+  }
 }
 
 Widget label(String s, double size, {bool bold = false, Color? color}) => Text(
@@ -358,7 +392,8 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).colorScheme;
+    final dark = colors.brightness == Brightness.dark;
     final size = MediaQuery.sizeOf(context);
     final w = size.width, h = size.height;
     return CallbackShortcuts(
@@ -385,14 +420,16 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                     final player = movie != null || session != null;
                     final fg = player
                         ? white
-                        : Color.lerp(white, dark ? white : ink, t)!;
+                        : Color.lerp(white, colors.onSurface, t)!;
                     return Stack(
                       fit: StackFit.expand,
                       children: [
                         ColoredBox(
-                          color: dark
-                              ? const Color(0x9c151516)
-                              : const Color(0x99f7f2ed),
+                          color: dark && preferences.pureBlack
+                              ? Colors.black
+                              : colors.surface.withValues(
+                                  alpha: dark ? .61 : .60,
+                                ),
                         ),
                         for (final section in visited.where((i) => i != 0))
                           Offstage(
@@ -734,7 +771,7 @@ class _DesktopNavigationState extends State<_DesktopNavigation>
   Widget build(BuildContext context) {
     final Size(:width, :height) = MediaQuery.sizeOf(context);
     final rail = (width * .213).clamp(238.0, 303.0);
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final colors = Theme.of(context).colorScheme;
     return Focus(
       canRequestFocus: false,
       onFocusChange: (value) {
@@ -764,8 +801,8 @@ class _DesktopNavigationState extends State<_DesktopNavigation>
           final left = 10 * stretch.clamp(0.0, 1.0);
           final w = 6 + 50 * spread;
           final h = 36 + 252 * stretch;
-          final selected = Color.lerp(white, dark ? white : ink, t)!;
-          final foreground = Color.lerp(ink, dark ? ink : white, t)!;
+          final selected = Color.lerp(white, colors.primary, t)!;
+          final foreground = Color.lerp(ink, colors.onPrimary, t)!;
           return Stack(
             children: [
               if (t < 1)
@@ -824,7 +861,9 @@ class _DesktopNavigationState extends State<_DesktopNavigation>
                             ),
                             child: Icon(
                               ic,
-                              color: widget.page == i ? foreground : selected,
+                              color: widget.page == i
+                                  ? foreground
+                                  : Color.lerp(white, colors.onSurface, t),
                               size: mix(23, 25),
                             ),
                           ),

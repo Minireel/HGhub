@@ -13,7 +13,7 @@ class LocalPlayback extends ChangeNotifier {
   LocalPlayback(
     File? file,
     this.session,
-    ValueChanged<PlaybackSession>? advance, {
+    this.advance, {
     this.nextWork,
     this.active = true,
   }) {
@@ -28,7 +28,7 @@ class LocalPlayback extends ChangeNotifier {
       ),
     );
     resumeOnReturn = !active;
-    listen(advance, file);
+    listen(file);
   }
   bool active;
   bool resumeOnReturn = false;
@@ -44,16 +44,18 @@ class LocalPlayback extends ChangeNotifier {
   }
 
   VoidCallback? nextWork;
+  final ValueChanged<PlaybackSession>? advance;
   late final VideoController controller;
   Widget video(BoxFit fit) => Video(
     controller: controller,
     fit: fit,
     controls: NoVideoControls,
+    resumeUponEnteringForegroundMode: Platform.isAndroid,
     subtitleViewConfiguration: const SubtitleViewConfiguration(
       padding: EdgeInsets.fromLTRB(32, 0, 32, 180),
     ),
   );
-  void listen(ValueChanged<PlaybackSession>? advance, File? file) {
+  void listen(File? file) {
     final events = player.stream;
     for (final stream in <Stream<Object>>[
       events.playing,
@@ -86,20 +88,7 @@ class LocalPlayback extends ChangeNotifier {
           if (preferences.autoNext && nextWork != null) {
             nextWork!();
           } else if (preferences.autoNext && advance != null) {
-            expiry?.cancel();
-            reloading = true;
-            current
-                .nextEpisode()
-                .then((next) async {
-                  if (next == null) return;
-                  if (disposed) {
-                    await next.close();
-                  } else {
-                    advance(next);
-                  }
-                })
-                .catchError(report)
-                .whenComplete(() => reloading = false);
+            changeEpisode(1);
           }
         }),
       );
@@ -117,6 +106,36 @@ class LocalPlayback extends ChangeNotifier {
   final PlaybackSession? session;
   Timer? checkpoint, expiry;
   bool disposed = false, reloading = false, retried = false;
+
+  Future<bool?> changeEpisode(int direction) async {
+    if (disposed || reloading || session == null || advance == null) {
+      return null;
+    }
+    save();
+    reloading = true;
+    final deadlinePending = expiry?.isActive == true;
+    var changed = false;
+    try {
+      final next = await session!.adjacentEpisode(direction);
+      if (next == null) return false;
+      if (disposed) {
+        await next.close();
+        return null;
+      }
+      expiry?.cancel();
+      advance!(next);
+      changed = true;
+      return true;
+    } catch (error) {
+      report(error);
+      return null;
+    } finally {
+      reloading = false;
+      if (!changed && !disposed && deadlinePending && !expiry!.isActive) {
+        refresh();
+      }
+    }
+  }
 
   void report(Object e) {
     if (disposed) return;

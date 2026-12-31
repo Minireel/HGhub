@@ -35,8 +35,6 @@ flutter build windows --release
 
 ## Android
 
-连接设备后执行 `flutter run -d <设备编号> --release`。预览包名为 `com.hghub.flutter.preview`。
+连接设备后执行 `flutter run -d <设备编号>`。预览包名为 `com.hghub.flutter.preview`，构建依赖见[开发指南](docs/DEVELOPMENT.md)。
 
-首页点击「全屏观看」进入播放页，右上角可选集。首页和分类页右上角均可搜索。「我的 → 偏好设置」可修改主题、启动页与底部导航图标。
-
-Android 仍使用模拟数据，尚未接入 HPP 和真实播放。
+在「插件 → 添加」导入插件，再从首页或分类页搜索。点击搜索结果选集后进入播放器，支持横屏和系统返回。API 35 x86_64 已用公开示例验证了文件导入至 MP4 播放的流程。首页推荐流和 ARM64 真机播放待验证。

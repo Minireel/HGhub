@@ -19,8 +19,12 @@ class Preferences extends ChangeNotifier {
   String get homeMode => _data['home']?['mode'] ?? '全选';
   List<String> get homeIds =>
       (_data['home']?['ids'] as List?)?.cast<String>() ?? [];
+  List<String>? get searchIds => (_data['searchIds'] as List?)?.cast<String>();
   bool muted = false;
   String? get theme => _data['theme'];
+  int get seed => _data['seed'] ?? 0;
+  String get colorStyle => _data['colorStyle'] ?? 'tonalSpot';
+  bool get pureBlack => _data['pureBlack'] ?? false;
   int get start => _data['start'] ?? 0;
   int get columns => _data['columns'] ?? 0;
   bool get complete => _data['complete'] ?? false;

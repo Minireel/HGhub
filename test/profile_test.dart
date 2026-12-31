@@ -87,6 +87,41 @@ class _Host extends Fake implements Hpp {
 }
 
 void main() {
+  testWidgets('Compact profile at phone width', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(360, 640);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Profile(
+            host: _Host(),
+            rail: 0,
+            compact: true,
+            playing: false,
+            toggle: () {},
+            play: (_) {},
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('记录'), findsOneWidget);
+    expect(find.text('在看'), findsOneWidget);
+    await t.tap(find.text('管理'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('记录'));
+    await t.pumpAndSettle();
+    expect(find.text('删除所选 (1)'), findsOneWidget);
+    await t.tap(find.text('收藏').last);
+    await t.pumpAndSettle();
+    expect(find.text('记录'), findsOneWidget);
+    await t.tap(find.text('设置'));
+    await t.pumpAndSettle();
+    expect(find.text('底部导航显示图标'), findsOneWidget);
+    expect(find.text('首页播放片源'), findsOneWidget);
+  });
   test('App settings survive reopening', () {
     final dir = Directory.systemTemp.createTempSync('hghub-preferences-');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -98,42 +133,41 @@ void main() {
     final restored = Preferences()..open(dir.path);
     expect([restored.columns, restored.start, restored.muted], [6, 4, true]);
   });
-  test(
-    'Fallback visits another stream once and autoplay respects the playlist',
-    () async {
-      final host = _Host();
-      final media = await host.prepare(
-        const EpisodeKey('p', 'm', 'season', '1'),
-        'initial',
-      );
-      final session = PlaybackSession(
-        host,
-        const EpisodeKey('p', 'm', 'season', '1'),
-        {
-          'title': '影片',
-          'playlists': [
-            {
-              'id': 'season',
-              'episodes': [
-                {'id': '1'},
-                {'id': '2', 'index': 2},
-                {'id': '3', 'locked': true},
-              ],
-            },
-          ],
-        },
-        media,
-        null,
-        '影片',
-      );
-      expect(await session.switchStream(), true);
-      expect(await session.switchStream(), false);
-      final next = await session.nextEpisode();
-      expect(next!.key.episode, '2');
-      expect(await next.nextEpisode(), isNull);
-      expect(host.calls, ['1/null', '1/0', 'release/new', '2/null']);
-    },
-  );
+  test('Fallback visits another stream once and adjacent playback respects the playlist', () async {
+    final host = _Host();
+    final media = await host.prepare(
+      const EpisodeKey('p', 'm', 'season', '1'),
+      'initial',
+    );
+    final session = PlaybackSession(
+      host,
+      const EpisodeKey('p', 'm', 'season', '1'),
+      {
+        'title': '影片',
+        'playlists': [
+          {
+            'id': 'season',
+            'episodes': [
+              {'id': '1'},
+              {'id': '2', 'index': 2},
+              {'id': '3', 'locked': true},
+            ],
+          },
+        ],
+      },
+      media,
+      null,
+      '影片',
+    );
+    expect(await session.switchStream(), true);
+    expect(await session.switchStream(), false);
+    expect(await session.adjacentEpisode(-1), isNull);
+    final next = await session.adjacentEpisode(1);
+    expect(next!.key.episode, '2');
+    expect(await next.adjacentEpisode(1), isNull);
+    expect((await next.adjacentEpisode(-1))!.key.episode, '1');
+    expect(host.calls, ['1/null', '1/0', 'release/new', '2/null', '1/null']);
+  });
   testWidgets(
     'Profile keeps history for missing providers and shows settings',
     (t) async {

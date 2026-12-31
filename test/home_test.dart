@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:hghub/features/hpp/search.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -37,21 +39,30 @@ class _Host extends Fake implements Hpp {
       },
     ],
   };
-  int serial = 0;
+  final updates = Completer<Json>();
+  @override
+  Future<Json> startupUpdates() => updates.future;
+  int serial = 0, lists = 0;
+  @override
+  void dispose() {}
   final requested = <String>[];
   final opened = <String>[];
   @override
   String requestId() => 'request-${++serial}';
   @override
-  Future<List<Plugin>> list() async => [
-    for (final id in ['feed', 'restricted'])
-      Plugin({
-        'meta': {'id': id, 'name': id, 'mature': id == 'restricted'},
-        'status': 'ready',
-        'enabled': true,
-        'methods': ['feed.list', 'home.getSections', 'media.resolvePlayback'],
-      }),
-  ];
+  Future<List<Plugin>> list() async {
+    lists++;
+    return [
+      for (final id in ['feed', 'restricted'])
+        Plugin({
+          'meta': {'id': id, 'name': id, 'mature': id == 'restricted'},
+          'status': 'ready',
+          'enabled': true,
+          'methods': ['feed.list', 'home.getSections', 'media.resolvePlayback'],
+        }),
+    ];
+  }
+
   @override
   Future<Json> recommendations(
     String id,
@@ -78,6 +89,62 @@ class _Host extends Fake implements Hpp {
 }
 
 void main() {
+  testWidgets(
+    'Windows home starts during handwriting without waiting for updates',
+    (t) async {
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        window,
+        (call) async => null,
+      );
+      final host = _Host();
+      final signature = await t.runAsync(Signature.load);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Startup(
+            signature: signature!,
+            child: Preview(toggle: () {}, openHost: () async => host),
+          ),
+        ),
+      );
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(host.lists, 1);
+      expect(host.requested, isNotEmpty);
+      expect(host.opened, hasLength(1));
+      host.updates.complete({'changed': false});
+      await t.pumpAndSettle();
+      expect(host.opened, hasLength(1));
+    },
+  );
+  testWidgets(
+    'Android home starts behind handwriting with one source snapshot',
+    (t) async {
+      final host = _Host();
+      final signature = await t.runAsync(Signature.load);
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 640);
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(
+        MaterialApp(
+          home: Startup(
+            signature: signature!,
+            child: MobilePreview(toggle: () {}, openHost: () async => host),
+          ),
+        ),
+      );
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(host.lists, 1);
+      expect(host.requested, isNotEmpty);
+      expect(host.opened, hasLength(1));
+      expect(find.byTooltip('搜索').hitTestable(), findsNothing);
+      await t.pump(const Duration(milliseconds: 1350));
+      expect(t.takeException(), isNull);
+      await t.pumpAndSettle();
+      expect(host.opened, hasLength(1));
+    },
+  );
   testWidgets('Right panel switches media tabs and closes before player', (
     tester,
   ) async {
@@ -144,6 +211,7 @@ void main() {
       final host = _Host();
       await tester.pumpWidget(
         MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.windows),
           home: Material(
             child: HomeFeed(
               host: host,
@@ -160,6 +228,7 @@ void main() {
       await tester.tap(find.text('开始首页播放'));
       await tester.pumpAndSettle();
       expect(host.requested, ['feed/feed.list', 'feed/feed.list']);
+      expect(find.byType(Scrollbar), findsNothing);
       expect(host.opened, hasLength(1));
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pump();

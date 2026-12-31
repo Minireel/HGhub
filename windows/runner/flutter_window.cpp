@@ -49,6 +49,17 @@ bool FlutterWindow::OnCreate() {
       &flutter::StandardMethodCodec::GetInstance());
   channel.SetMethodCallHandler([this, hwnd](const auto& call, auto result) {
     const auto& name = call.method_name();
+    if (name == "accent") {
+      DWORD color = 0;
+      BOOL opaque = FALSE;
+      if (SUCCEEDED(DwmGetColorizationColor(&color, &opaque))) {
+        result->Success(flutter::EncodableValue(
+            static_cast<int64_t>(color | 0xff000000u)));
+      } else {
+        result->Success();
+      }
+      return;
+    }
     if (name == "waitForWindow") {
       if (IsWindowVisible(hwnd)) {
         result->Success();

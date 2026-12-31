@@ -47,3 +47,54 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+val hpp = rootProject.file("../packages/hpp_flutter/rust")
+val androidTargets = mapOf(
+    "android-arm" to Triple("armeabi-v7a", "armv7-linux-androideabi", "armv7a-linux-androideabi"),
+    "android-arm64" to Triple("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android"),
+    "android-x64" to Triple("x86_64", "x86_64-linux-android", "x86_64-linux-android"),
+)
+val hppTargets = providers.gradleProperty("target-platform").orNull
+    ?.split(",") ?: androidTargets.keys.toList()
+val hostOs = System.getProperty("os.name")
+val ndkHost = when {
+    hostOs.startsWith("Windows") -> "windows-x86_64"
+    hostOs.startsWith("Mac") -> "darwin-x86_64"
+    else -> "linux-x86_64"
+}
+val executableSuffix = if (ndkHost.startsWith("windows")) ".exe" else ""
+val ndk = androidComponents.sdkComponents.ndkDirectory
+val hppOutput = layout.buildDirectory.dir("generated/hpp/jniLibs").get().asFile
+val hppBuilds = hppTargets.map { platform ->
+    val (abi, rustTarget, clangTarget) = androidTargets.getValue(platform)
+    val library = hpp.resolve("target/$rustTarget/release/libhpp_flutter.so")
+    val buildHpp = tasks.register<Exec>("buildHpp${abi.replace("-", "_")}") {
+        workingDir(hpp)
+        commandLine("cargo", "build", "--locked", "--release", "--target", rustTarget)
+        val targetKey = rustTarget.replace("-", "_")
+        val cargoKey = "CARGO_TARGET_${targetKey.uppercase()}"
+        doFirst {
+            val ndkRoot = ndk.get().asFile
+            val bin = ndkRoot.resolve("toolchains/llvm/prebuilt/$ndkHost/bin")
+            val clang = bin.resolve("clang$executableSuffix")
+            val versionedTarget = "--target=$clangTarget${flutter.minSdkVersion}"
+            environment("ANDROID_NDK_HOME", ndkRoot)
+            environment("NDK_HOME", ndkRoot)
+            environment("CC_$targetKey", clang)
+            environment("CFLAGS_$targetKey", versionedTarget)
+            environment("AR_$targetKey", bin.resolve("llvm-ar$executableSuffix"))
+            environment("${cargoKey}_LINKER", clang)
+            environment("${cargoKey}_RUSTFLAGS", "-C link-arg=$versionedTarget")
+        }
+    }
+    Triple(abi, buildHpp, library)
+}
+val hppLibraries = tasks.register<Sync>("packageHppLibraries") {
+    into(hppOutput)
+    for ((abi, buildHpp, library) in hppBuilds) {
+        dependsOn(buildHpp)
+        into(abi) { from(library) }
+    }
+}
+android.sourceSets.getByName("main").jniLibs.srcDir(hppOutput)
+tasks.named("preBuild") { dependsOn(hppLibraries) }
