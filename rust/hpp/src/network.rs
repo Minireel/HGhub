@@ -81,6 +81,14 @@ struct CachedResponse {
     bytes: usize,
 }
 impl Network {
+    pub(crate) fn response_bytes(&self, clear: bool) -> usize {
+        let mut cache = self.cache.lock().unwrap();
+        if clear {
+            cache.clear();
+        }
+        cache.values().map(|entry| entry.bytes).sum()
+    }
+
     pub fn new(
         meta: Meta,
         dir: PathBuf,

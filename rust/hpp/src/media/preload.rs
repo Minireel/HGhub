@@ -24,6 +24,14 @@ pub(super) struct Cache {
     cancel: Mutex<Option<CancellationToken>>,
 }
 impl Cache {
+    pub(super) fn bytes(&self, clear: bool) -> usize {
+        let mut entries = self.entries.lock().unwrap();
+        if clear {
+            entries.clear();
+        }
+        entries.iter().map(|entry| entry.data.len()).sum()
+    }
+
     pub(super) fn cancel(&self) {
         if let Some(token) = self.cancel.lock().unwrap().take() {
             token.cancel();

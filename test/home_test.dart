@@ -1,0 +1,177 @@
+import 'package:hghub/features/hpp/search.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hghub/main.dart';
+import 'package:hghub/preferences.dart';
+import 'package:hpp_flutter/hpp_flutter.dart';
+
+class _Host extends Fake implements Hpp {
+  @override
+  Future<Json> detail(String id, String media, String request) async => {
+    'id': media,
+    'title': '剧名',
+    'description': '剧集简介',
+    'playlists': [
+      {
+        'id': 'p',
+        'episodes': [
+          {'id': 'e', 'label': '第一集'},
+        ],
+      },
+    ],
+  };
+  @override
+  Future<Json> comments(
+    String id,
+    String media,
+    String request, {
+    String? episode,
+    String? cursor,
+  }) async => {
+    'items': [
+      {
+        'id': 'c',
+        'author': {'name': '观众'},
+        'text': '测试评论',
+      },
+    ],
+  };
+  int serial = 0;
+  final requested = <String>[];
+  final opened = <String>[];
+  @override
+  String requestId() => 'request-${++serial}';
+  @override
+  Future<List<Plugin>> list() async => [
+    for (final id in ['feed', 'restricted'])
+      Plugin({
+        'meta': {'id': id, 'name': id, 'mature': id == 'restricted'},
+        'status': 'ready',
+        'enabled': true,
+        'methods': ['feed.list', 'home.getSections', 'media.resolvePlayback'],
+      }),
+  ];
+  @override
+  Future<Json> recommendations(
+    String id,
+    String method,
+    String request, {
+    String? category,
+    String? cursor,
+  }) async {
+    requested.add('$id/$method');
+    return {
+      'items': [
+        for (final i in [1, 2, 2])
+          {'id': '$i', 'title': 'title$i', 'entryEpisodeId': 'e$i'},
+      ],
+      'next': 'same',
+    };
+  }
+
+  @override
+  Future<Json?> progress(EpisodeKey key) async {
+    opened.add(key.episode);
+    throw PluginFailure({'code': 'TIMEOUT', 'message': 'timeout'});
+  }
+}
+
+void main() {
+  testWidgets('Right panel switches media tabs and closes before player', (
+    tester,
+  ) async {
+    final host = _Host();
+    final plugin = Plugin({
+      'meta': {'id': 'demo', 'name': '来源'},
+      'methods': ['comments.list'],
+      'enabled': true,
+      'status': 'ready',
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Material(
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showMediaPanel(
+                context: context,
+                builder: (_) => EpisodePicker(
+                  hpp: host,
+                  plugin: plugin,
+                  item: {'id': 'm', 'title': '剧名'},
+                ),
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(EpisodePicker)).dx, greaterThan(400));
+    expect(find.text('第一集'), findsOneWidget);
+    await tester.tap(find.text('详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('剧集简介'), findsOneWidget);
+    expect(tester.getSize(find.byType(EpisodePicker)).height, lessThan(280));
+    await tester.tap(find.text('评论'));
+    await tester.pumpAndSettle();
+    expect(find.text('测试评论'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(EpisodePicker), findsNothing);
+    tester.view.physicalSize =
+        const Size(360, 640) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await tester.tap(find.text('详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('剧集简介'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.byType(EpisodePicker), findsNothing);
+  });
+
+  testWidgets(
+    'Home waits for manual start, de-duplicates pages and turns only after settling',
+    (tester) async {
+      preferences.set('autoplay', false);
+      addTearDown(() => preferences.set('autoplay', true));
+      final host = _Host();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: HomeFeed(
+              host: host,
+              more: () {},
+              full: false,
+              onFull: () {},
+              manage: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(host.requested, isEmpty);
+      await tester.tap(find.text('开始首页播放'));
+      await tester.pumpAndSettle();
+      expect(host.requested, ['feed/feed.list', 'feed/feed.list']);
+      expect(host.opened, hasLength(1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(host.opened, hasLength(1));
+      await tester.pumpAndSettle();
+      expect(host.opened.toSet(), hasLength(2));
+      expect(find.byTooltip('下一条'), findsNothing);
+      await tester.tap(find.byTooltip('上一条'));
+      await tester.pumpAndSettle();
+      expect(host.opened.last, host.opened.first);
+      expect(host.opened, hasLength(3));
+    },
+  );
+}

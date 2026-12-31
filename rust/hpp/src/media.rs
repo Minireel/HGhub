@@ -165,6 +165,16 @@ fn stream_choices(playback: &Value) -> Value {
         .collect::<Vec<_>>())
 }
 impl MediaSessions {
+    pub(crate) fn cache_bytes(&self, clear: bool) -> usize {
+        let sessions: Vec<_> = self.sessions.lock().unwrap().values().cloned().collect();
+        sessions.iter().map(|s| {
+            if clear {
+                s.prefetch.clear_entries();
+            }
+            s.cache.bytes(clear) + s.prefetch.bytes()
+        }).sum()
+    }
+
     pub fn has_playback(&self) -> bool {
         self.sessions
             .lock()
@@ -326,7 +336,7 @@ fn resource(provider: &str, stream: &Value, headers: Value, kind: &str) -> Resul
         transforms: stream["transforms"].clone(),
     })
 }
-fn matches(pattern: &str, value: &str) -> bool {
+pub(crate) fn matches(pattern: &str, value: &str) -> bool {
     let Ok(url) = url::Url::parse(value) else {
         return false;
     };

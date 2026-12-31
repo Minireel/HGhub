@@ -60,6 +60,10 @@ Future<void> main(List<String> args) async {
     await host.activity(media, true);
     await host.remember(plugin.id, item);
     await host.save(key, 2.25, 12, false);
+    await host.favorite(plugin.id, item, true);
+    await host.setStrict(true);
+    await host.setPolicy({'checkOnStartup': true, 'autoInstall': false});
+    await host.setProxy('off', '');
     final http = HttpClient()..findProxy = (_) => 'DIRECT';
     try {
       if (args.isNotEmpty) {
@@ -92,6 +96,24 @@ Future<void> main(List<String> args) async {
       check(
         (await again.progress(key))?['positionSec'] == 2.25,
         'progress lost',
+      );
+      check(await again.strict(), 'strict setting lost');
+      check((await again.proxy())['mode'] == 'off', 'proxy setting lost');
+      check(
+        (await again.updateState())['policy']['checkOnStartup'] == true,
+        'policy lost',
+      );
+      final entries = await again.library();
+      check(entries.single['favorite'] == true, 'favorite lost');
+      check(
+        entries.single['lastProgress']['positionSec'] == 2.25,
+        'history lost',
+      );
+      await again.removeHistory(entries);
+      final entry = await again.entry(plugin.id, item['id']);
+      check(
+        entry?['favorite'] == true && entry?['lastProgress'] == null,
+        'history removal affected favorites',
       );
       await again.remove(plugin.id);
       final slow = File('${root.path}/slow.js');

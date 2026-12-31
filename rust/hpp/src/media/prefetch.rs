@@ -261,6 +261,10 @@ impl PrefetchState {
         });
     }
 
+    pub(super) fn bytes(&self) -> usize {
+        self.session_bytes.load(Ordering::Acquire)
+    }
+
     pub(super) fn clear_entries(&self) -> usize {
         let mut entries = self.entries.lock().unwrap();
         let mut freed = 0usize;

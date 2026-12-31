@@ -26,6 +26,8 @@ class FlutterWindow : public Win32Window {
 
  private:
   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> shown_;
+  bool mini_ = false;
+  WINDOWPLACEMENT normal_{};
   bool fullscreen_ = false;
   WINDOWPLACEMENT placement_{};
   flutter::DartProject project_;

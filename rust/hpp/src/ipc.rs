@@ -186,6 +186,8 @@ pub async fn dispatch(
                 .endpoint_set(text(p, "id")?, text(p, "endpointId")?)
                 .await?
         ),
+        "storage.usage" | "cache.clear" => manager.local_data(action == "cache.clear").await?,
+        "plugin.selfTest" => manager.self_test(text(p, "id")?, p, text(p, "requestId")?).await?,
         "logs" => json!(manager.logs(text(p, "id")?).await?),
         "form.actions" => {
             let method = match text(p, "target")? {

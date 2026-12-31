@@ -47,6 +47,28 @@ impl Store {
             data: Mutex::new(data),
         })
     }
+    pub(crate) fn expired_count(&self, clear: bool) -> Result<usize> {
+        let mut entries = self
+            .data
+            .lock()
+            .map_err(|_| PluginError::internal("存储锁不可用"))?;
+        let at = now();
+        let expired = entries
+            .values()
+            .filter(|entry| entry.expires.is_some_and(|t| t <= at))
+            .count();
+        if clear && expired > 0 {
+            let mut next = entries.clone();
+            next.retain(|_, entry| entry.expires.is_none_or(|t| t > at));
+            atomic_write(
+                &self.path,
+                &serde_json::to_vec(&next).map_err(|_| PluginError::internal("无法序列化存储"))?,
+            )?;
+            *entries = next;
+            return Ok(0);
+        }
+        Ok(expired)
+    }
     pub fn operation(&self, op: &str, p: &Transfer) -> Result<Transfer> {
         let args = p.json();
         let key = args["key"].as_str().unwrap_or("");

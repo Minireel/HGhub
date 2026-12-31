@@ -1,3 +1,6 @@
+import '../../overlays.dart';
+import 'plugin_tools.dart';
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,12 +14,14 @@ class PluginCenter extends StatelessWidget {
     required this.hpp,
     required this.plugins,
     required this.reload,
+    required this.reorder,
     required this.rail,
     required this.toggle,
   });
   final Hpp hpp;
   final List<Plugin> plugins;
   final Future<void> Function() reload;
+  final ValueChanged<List<Plugin>> reorder;
   final double rail;
   final VoidCallback toggle;
   @override
@@ -59,15 +64,6 @@ class PluginCenter extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           ),
         ),
-        dialogTheme: DialogThemeData(
-          shape: shape,
-          backgroundColor: paper,
-          titleTextStyle: TextStyle(
-            fontSize: 19,
-            fontWeight: FontWeight.w600,
-            color: ink,
-          ),
-        ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: shade,
@@ -105,6 +101,7 @@ class _CenterState extends State<_Center> {
   PluginCenter get config => widget.config;
 
   final input = TextEditingController();
+  final sourceCode = TextEditingController();
   String? request;
   bool busy = false;
   String? message;
@@ -113,6 +110,7 @@ class _CenterState extends State<_Center> {
   void dispose() {
     clearCatalog();
     input.dispose();
+    sourceCode.dispose();
     if (request case final id?) config.hpp.cancel(id);
     super.dispose();
   }
@@ -147,6 +145,7 @@ class _CenterState extends State<_Center> {
   }
 
   List<Json> feeds = [];
+  final updates = <String, Json>{};
   Json? catalog;
   String? pluginId, feedId;
   bool subscribed = false;
@@ -162,7 +161,14 @@ class _CenterState extends State<_Center> {
   }
 
   Future<void> readFeeds() async {
-    feeds = await host.subscriptions();
+    final state = await host.updateState();
+    feeds = (state['subscriptions'] as List).cast<Json>();
+    updates.clear();
+    for (final Json row in state['items']) {
+      if (const ['available', 'deferred', 'failed'].contains(row['status'])) {
+        updates[row['id']] = row;
+      }
+    }
   }
 
   void clearCatalog() {
@@ -187,6 +193,7 @@ class _CenterState extends State<_Center> {
   void chooseFeed(String? id) {
     if (busy) return;
     setState(() {
+      marked.clear();
       feedId = id;
       query = '';
       subscribed = true;
@@ -194,50 +201,96 @@ class _CenterState extends State<_Center> {
     run(refresh);
   }
 
-  Future<void> add() async {
-    final action = await showDialog<String>(
+  Future<void> tools(Plugin p, PluginTool tool) async {
+    await showHGDialog<void>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: const Text('添加插件或订阅'),
-        content: SizedBox(
-          width: 430,
-          child: TextField(
-            controller: input,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: '粘贴插件或订阅地址',
-              prefixIcon: const Icon(LucideIcons.link, size: 17),
+      builder: (_) => PluginTools(host: host, plugin: p, tool: tool),
+    );
+    if (mounted && tool == PluginTool.endpoints) await run(config.reload);
+  }
+
+  Future<void> add() async {
+    bool code = false, only = false;
+    final action = await showHGDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) => HGDialog(
+          title: const Text('添加插件或订阅'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HGSegments(
+                  const ['地址', '粘贴代码'],
+                  code ? '粘贴代码' : '地址',
+                  (tab) => update(() => code = tab == '粘贴代码'),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: code ? sourceCode : input,
+                  autofocus: true,
+                  minLines: code ? 5 : 1,
+                  maxLines: code ? 10 : 1,
+                  decoration: InputDecoration(
+                    hintText: code ? '粘贴完整插件源码' : '粘贴插件或订阅地址',
+                  ),
+                  onSubmitted: code
+                      ? null
+                      : (v) {
+                          if (v.trim().isNotEmpty) Navigator.pop(c, 'url');
+                        },
+                ),
+                if (code)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('仅安装，不启用'),
+                    value: only,
+                    onChanged: (v) => update(() => only = v!),
+                  ),
+              ],
             ),
-            onSubmitted: (v) {
-              if (v.trim().isNotEmpty) Navigator.pop(c, 'url');
-            },
           ),
+          actions: [
+            TextButton.icon(
+              onPressed: () => Navigator.pop(c, 'file'),
+              icon: const Icon(LucideIcons.folderOpen, size: 16),
+              label: const Text('选择文件'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('取消'),
+            ),
+            ValueListenableBuilder(
+              valueListenable: code ? sourceCode : input,
+              builder: (_, v, _) => FilledButton(
+                onPressed: v.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.pop(c, code ? 'code' : 'url'),
+                child: Text(code ? '安装代码' : '预览'),
+              ),
+            ),
+          ],
         ),
-        actions: [
-          TextButton.icon(
-            onPressed: () => Navigator.pop(c, 'file'),
-            icon: const Icon(LucideIcons.folderOpen, size: 16),
-            label: const Text('选择文件'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(c),
-            child: const Text('取消'),
-          ),
-          ValueListenableBuilder(
-            valueListenable: input,
-            builder: (_, v, _) => FilledButton(
-              onPressed: v.text.trim().isEmpty
-                  ? null
-                  : () => Navigator.pop(c, 'url'),
-              child: const Text('预览'),
-            ),
-          ),
-        ],
       ),
     );
     if (!mounted) return;
     if (action == 'file') await selectFiles();
     if (action == 'url') await run(() => import([input.text.trim()]));
+    if (action == 'code') {
+      await run(() async {
+        final plugin = await host.importCode(
+          sourceCode.text,
+          installOnly: only,
+        );
+        if (!mounted) return;
+        sourceCode.clear();
+        pluginId = plugin.id;
+        subscribed = false;
+        query = '';
+        message = plugin.data['error']?['message'] ?? '已安装 ${plugin.name}';
+        await config.reload();
+      });
+    }
   }
 
   Future<void> apply(
@@ -267,6 +320,7 @@ class _CenterState extends State<_Center> {
       pluginId = results.first['id'];
     }
     await config.reload();
+    await readFeeds();
   }
 
   Future<void> updatePlugin(Plugin p) async {
@@ -282,9 +336,10 @@ class _CenterState extends State<_Center> {
   }
 
   Future<bool> confirm(String title, String body, String action) async =>
-      await showDialog<bool>(
+      await showHGDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
+        builder: (c) => HGDialog(
+          danger: true,
           title: Text(title),
           content: Text(body),
           actions: [
@@ -329,10 +384,11 @@ class _CenterState extends State<_Center> {
       };
       bool only = false, downgrade = false;
       final sources = (preview['subscriptions'] as List).cast<Json>();
-      final ok = await showDialog<String>(
+      final ok = await showHGDialog<String>(
         context: context,
         builder: (context) => StatefulBuilder(
-          builder: (context, update) => AlertDialog(
+          builder: (context, update) => HGDialog(
+            width: 564,
             title: Text(preview['name']),
             content: SizedBox(
               width: 520,
@@ -438,10 +494,10 @@ class _CenterState extends State<_Center> {
     if (!mounted) return;
     final changes = <String, Object>{};
     final form = GlobalKey<FormState>();
-    final ok = await showDialog<bool>(
+    final ok = await showHGDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
+        builder: (context, update) => HGDialog(
           title: Text(p.name),
           content: SizedBox(
             width: 450,
@@ -475,6 +531,7 @@ class _CenterState extends State<_Center> {
                           );
                           if (type == 'select') {
                             return DropdownButtonFormField<String>(
+                              borderRadius: BorderRadius.circular(18),
                               decoration: decoration,
                               initialValue: value,
                               items: [
@@ -579,6 +636,8 @@ class _CenterState extends State<_Center> {
     VoidCallback tap, {
     bool rss = false,
     Widget? trailing,
+    Widget? leading,
+    VoidCallback? hold,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 4),
     child: Material(
@@ -587,10 +646,12 @@ class _CenterState extends State<_Center> {
       child: InkWell(
         borderRadius: radius,
         onTap: busy ? null : tap,
+        onLongPress: busy ? null : hold,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
           child: Row(
             children: [
+              ?leading,
               mark(name, rss: rss),
               const SizedBox(width: 10),
               Expanded(
@@ -691,6 +752,117 @@ class _CenterState extends State<_Center> {
     'failed' => '加载失败',
     _ => '初始化中',
   };
+  final marked = <String>{};
+  void markPlugin(Plugin plugin) {
+    setState(() {
+      if (!marked.add(plugin.id)) marked.remove(plugin.id);
+    });
+  }
+
+  Future<void> deleteMarked() async {
+    final targets = config.plugins.where((p) => marked.contains(p.id)).toList();
+    final names = targets.take(5).map((p) => p.name).join('、');
+    if (!await confirm(
+          '移除 ${targets.length} 个插件？',
+          '$names${targets.length > 5 ? ' 等' : ''}\n将清除这些插件的设置、登录和存储，保留本地片库。',
+          '确认移除',
+        ) ||
+        !mounted) {
+      return;
+    }
+    final failed = <String>[];
+    try {
+      for (final p in targets) {
+        try {
+          await host.remove(p.id);
+          marked.remove(p.id);
+        } on PluginFailure catch (e) {
+          failed.add('${p.name} · $e');
+        }
+      }
+      if (failed.isNotEmpty) message = failed.join('\n');
+    } finally {
+      if (mounted) await config.reload();
+    }
+  }
+
+  Widget installedGroup(List<Plugin> group, Plugin? current) {
+    return ReorderableListView.builder(
+      shrinkWrap: true,
+      primary: false,
+      physics: const NeverScrollableScrollPhysics(),
+      buildDefaultDragHandles: false,
+      itemCount: group.length,
+      onReorderItem: (from, to) {
+        group.insert(to, group.removeAt(from));
+        config.reorder(group);
+      },
+      proxyDecorator: (child, index, animation) => Material(
+        color: Theme.of(context).colorScheme.surface,
+        borderRadius: radius,
+        elevation: 4,
+        child: child,
+      ),
+      itemBuilder: (_, index) {
+        final p = group[index];
+        final selecting = marked.isNotEmpty;
+        final chosen = marked.contains(p.id);
+        return KeyedSubtree(
+          key: ValueKey(p.id),
+          child: item(
+            p.name,
+            'v${p.meta['version']}',
+            selecting ? chosen : p == current,
+            () => selecting
+                ? markPlugin(p)
+                : setState(() {
+                    pluginId = p.id;
+                    message = null;
+                  }),
+            hold: () => markPlugin(p),
+            leading: selecting
+                ? null
+                : ReorderableDragStartListener(
+                    index: index,
+                    enabled: !busy,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.grab,
+                      child: Container(
+                        color: Colors.transparent,
+                        width: 23,
+                        height: 34,
+                        alignment: Alignment.centerLeft,
+                        child: Icon(
+                          LucideIcons.gripVertical,
+                          size: 16,
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                  ),
+            trailing: selecting
+                ? Icon(
+                    chosen ? LucideIcons.squareCheck : LucideIcons.square,
+                    size: 17,
+                  )
+                : Tooltip(
+                    message: status(p),
+                    child: Icon(
+                      p.data['error'] != null
+                          ? LucideIcons.circleAlert
+                          : p.enabled
+                          ? LucideIcons.circleCheck
+                          : LucideIcons.circle,
+                      size: 15,
+                      color: p.enabled ? ink : muted,
+                    ),
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget rail(Plugin? current) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
@@ -729,28 +901,10 @@ class _CenterState extends State<_Center> {
                     padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
                     child: note(kind == 'source' ? '数据源' : '解析器'),
                   ),
-                  for (final p in matches.where((p) => p.meta['kind'] == kind))
-                    item(
-                      p.name,
-                      'v${p.meta['version']}',
-                      p == current,
-                      () => setState(() {
-                        pluginId = p.id;
-                        message = null;
-                      }),
-                      trailing: Tooltip(
-                        message: status(p),
-                        child: Icon(
-                          p.data['error'] != null
-                              ? LucideIcons.circleAlert
-                              : p.enabled
-                              ? LucideIcons.circleCheck
-                              : LucideIcons.circle,
-                          size: 15,
-                          color: p.enabled ? ink : muted,
-                        ),
-                      ),
-                    ),
+                  installedGroup(
+                    matches.where((p) => p.meta["kind"] == kind).toList(),
+                    current,
+                  ),
                 ],
             ],
           ],
@@ -782,6 +936,7 @@ class _CenterState extends State<_Center> {
   Widget detail(Plugin p) {
     final meta = p.meta;
     final source = p.data['origin']?['manifestName'] ?? p.data['source'];
+    final update = updates[p.id];
     final capabilities = {
       for (final method in p.data['methods']) method.split('.').first,
     };
@@ -837,6 +992,32 @@ class _CenterState extends State<_Center> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            action(
+              Icons.fact_check_outlined,
+              '插件自检',
+              () => showHGDialog<void>(
+                context: context,
+                builder: (_) => PluginSelfTest(host: host, plugin: p),
+              ),
+            ),
+            if (p.supports('endpoints.list'))
+              action(
+                LucideIcons.route,
+                '站点线路',
+                () => tools(p, PluginTool.endpoints),
+              ),
+            if (p.supports('auth.getMethods') && p.supports('auth.submit'))
+              action(
+                LucideIcons.userRound,
+                '插件账号',
+                () => tools(p, PluginTool.auth),
+              ),
+            if (p.supports('ui.getActions') && p.supports('ui.submit'))
+              action(
+                LucideIcons.panelsTopLeft,
+                '插件操作',
+                () => tools(p, PluginTool.ui),
+              ),
             if ((meta['settings'] as List?)?.isNotEmpty == true)
               action(
                 LucideIcons.slidersHorizontal,
@@ -844,6 +1025,34 @@ class _CenterState extends State<_Center> {
                 () => run(() async {
                   await settings(p);
                   if (mounted) await config.reload();
+                }),
+              ),
+            action(
+              LucideIcons.scrollText,
+              '运行日志',
+              () => tools(p, PluginTool.logs),
+            ),
+            if (meta['homepage'] case final String link when link.isNotEmpty)
+              action(
+                LucideIcons.externalLink,
+                '主页',
+                () => run(() => openPluginLink(link)),
+              ),
+            if (p.data['canRestore'] == true)
+              action(
+                LucideIcons.undo2,
+                '恢复上一版',
+                () => run(() async {
+                  if (await confirm(
+                        '恢复 ${p.name} 的上一版？',
+                        '将替换当前插件文件，保留本地数据。',
+                        '恢复上一版',
+                      ) &&
+                      mounted) {
+                    await host.restore(p.id);
+                    await config.reload();
+                    await readFeeds();
+                  }
                 }),
               ),
             if (p.data['error'] != null)
@@ -862,6 +1071,44 @@ class _CenterState extends State<_Center> {
             ),
           ],
         ),
+        if (update != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              update['error']?['message'] ?? "可更新至 ${update['version']}",
+            ),
+            subtitle: update['status'] == 'deferred'
+                ? const Text('播放结束后可安装')
+                : null,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () => run(() async {
+                          await host.dismissUpdate(p.id);
+                          await readFeeds();
+                        }),
+                  child: const Text('忽略'),
+                ),
+                if (update['status'] != 'failed')
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () => run(() async {
+                            final state = await host.installUpdate(
+                              p.id,
+                              request = host.requestId(),
+                            );
+                            if (state['changed'] == true) await config.reload();
+                            await readFeeds();
+                          }),
+                    child: const Text('安装更新'),
+                  ),
+              ],
+            ),
+          ),
         const SizedBox(height: 28),
         Container(
           padding: const EdgeInsets.all(18),
@@ -869,6 +1116,11 @@ class _CenterState extends State<_Center> {
           child: Column(
             children: [
               info('标识', p.id),
+              if (meta['protocol'] != null)
+                info('协议', "HPP ${meta['protocol']}"),
+              if (p.data['endpoint'] case final Json e) info('当前线路', e['url']),
+              if ((meta['features'] as List?)?.isNotEmpty == true)
+                info('特性', meta['features'].join(' · ')),
               if (source != null) info('来源', source),
               if (capabilities.isNotEmpty)
                 info(
@@ -879,7 +1131,13 @@ class _CenterState extends State<_Center> {
                             const {
                               'search': '搜索',
                               'media': '媒体',
-                              'browse': '分类',
+                              'catalog': '分类',
+                              'feed': '信息流',
+                              'articles': '图文',
+                              'interact': '互动',
+                              'library': '云片库',
+                              'progress': '进度',
+                              'updates': '追更',
                               'auth': '登录',
                               'resolver': '解析',
                               'home': '推荐',
@@ -1052,7 +1310,7 @@ class _CenterState extends State<_Center> {
     final current =
         matches.where((p) => p.id == pluginId).firstOrNull ??
         matches.firstOrNull;
-    final empty = subscribed ? feed == null : current == null;
+    final empty = subscribed ? feed == null : current == null && marked.isEmpty;
     return Stack(
       children: [
         Positioned(
@@ -1076,7 +1334,10 @@ class _CenterState extends State<_Center> {
                 children: [
                   Row(
                     children: [
-                      title('插件中心', 20),
+                      title(
+                        marked.isEmpty ? '插件中心' : '已选 ${marked.length} 项',
+                        20,
+                      ),
                       const Spacer(),
                       if (busy)
                         Padding(
@@ -1089,11 +1350,22 @@ class _CenterState extends State<_Center> {
                             ),
                           ),
                         ),
-                      FilledButton.icon(
-                        onPressed: busy ? null : add,
-                        icon: const Icon(LucideIcons.plus, size: 17),
-                        label: const Text('添加'),
-                      ),
+                      if (marked.isNotEmpty) ...[
+                        TextButton(
+                          onPressed: busy ? null : () => setState(marked.clear),
+                          child: const Text('取消'),
+                        ),
+                        FilledButton.icon(
+                          onPressed: busy ? null : () => run(deleteMarked),
+                          icon: const Icon(LucideIcons.trash2, size: 16),
+                          label: const Text('批量移除'),
+                        ),
+                      ] else
+                        FilledButton.icon(
+                          onPressed: busy ? null : add,
+                          icon: const Icon(LucideIcons.plus, size: 17),
+                          label: const Text('添加'),
+                        ),
                     ],
                   ),
                   if (message != null)
@@ -1160,6 +1432,23 @@ class _CenterState extends State<_Center> {
                             )
                           : subscribed
                           ? feedView()
+                          : marked.isNotEmpty
+                          ? ListView(
+                              children: [
+                                for (final p in config.plugins)
+                                  if (marked.contains(p.id))
+                                    item(
+                                      p.name,
+                                      'v${p.meta['version']}',
+                                      false,
+                                      () => markPlugin(p),
+                                      trailing: const Icon(
+                                        LucideIcons.x,
+                                        size: 16,
+                                      ),
+                                    ),
+                              ],
+                            )
                           : detail(current!),
                     ),
                   ),

@@ -16,3 +16,13 @@ rquickjs-sys = { path = "../../../rust/vendor/rquickjs-sys" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
+
+[target.'cfg(windows)'.dependencies]
+tokio = { version = "1", features = ["sync"] }
+tokio-util = "0.7"
+futures-util = "0.3"
+url = "2"
+wry = "0.57"
+webview2-com = "0.39"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_System_SystemServices"] }
+tempfile = "3"

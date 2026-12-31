@@ -18,6 +18,14 @@
 3. 根据当前播放器与宿主共同验证过的能力执行 `host.media.configure`，再运行 `initialize_enabled`。能力属于插件加载时的快照，变化会清理旧运行时和会话，切换页面时不重复配置。
 4. 应用主动关闭时取消未完成的调用和预取，停止播放器读取，释放会话，再销毁宿主。进度在播放期间和暂停时保存，避免依赖移动系统一定发出退出通知。
 
+## Windows 插件管理
+
+[插件详情](../../lib/features/hpp/plugin_center.dart) 按实际能力开放线路、账号和插件操作。[表单与线路面板](../../lib/features/hpp/plugin_tools.dart) 用 `form.actions` 和 `form.submit` 提交认证或自定义操作，验证码和头像使用宿主图片会话。只有用户提交认证时才允许插件发起网页登录。线路检测与切换分开，刷新时当前线路失效由核心重新选择。
+
+[Windows 适配器](../../packages/hpp_flutter/rust/src/windows_login.rs) 探测到 WebView2 88 及以上时在初始化插件前注册。每次网页登录单独创建临时浏览环境，登录会话交给 HPP 网络层，Flutter 不接收浏览器 Cookie。
+
+在 `packages/hpp_flutter` 目录执行 `dart run tool/plugin_tools_smoke.dart` 可用临时宿主和本机测试服务验证线路、账号、操作和日志。加 `--webview` 会打开测试登录窗口并取消，验证能力声明和取消路径，不涉及真实站点账号。
+
 ## 从示例插件到首帧
 
 | 操作 | 已有核心入口 | 应用负责 |

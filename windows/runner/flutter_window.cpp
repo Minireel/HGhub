@@ -89,6 +89,29 @@ bool FlutterWindow::OnCreate() {
       ReleaseCapture();
       int hit = name == "drag" ? HTCAPTION : std::get<int>(*call.arguments());
       PostMessage(hwnd, WM_NCLBUTTONDOWN, hit, GetMessagePos());
+    } else if (name == "pin") {
+      const bool pinned = std::get<bool>(*call.arguments());
+      SetWindowPos(hwnd, pinned ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    } else if (name == "mini") {
+      const bool mini = std::get<bool>(*call.arguments());
+      if (mini && !mini_) {
+        normal_.length = sizeof(normal_);
+        GetWindowPlacement(hwnd, &normal_);
+        MONITORINFO info{sizeof(MONITORINFO)};
+        GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &info);
+        const int dpi = GetDpiForWindow(hwnd);
+        const int w = MulDiv(480, dpi, 96);
+        const int h = MulDiv(270, dpi, 96);
+        const int gap = MulDiv(24, dpi, 96);
+        mini_ = true;
+        if (IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+        SetWindowPos(hwnd, nullptr, info.rcWork.right - w - gap,
+                     info.rcWork.bottom - h - gap, w, h, SWP_NOZORDER);
+      } else if (!mini && mini_) {
+        mini_ = false;
+        SetWindowPlacement(hwnd, &normal_);
+      }
     } else if (name == "fullscreen") {
       fullscreen_ = !fullscreen_;
       if (fullscreen_) {
@@ -159,7 +182,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_GETMINMAXINFO: {
       auto limits = reinterpret_cast<MINMAXINFO*>(lparam);
       int dpi = GetDpiForWindow(hwnd);
-      limits->ptMinTrackSize = {MulDiv(850, dpi, 96), MulDiv(550, dpi, 96)};
+      limits->ptMinTrackSize = {MulDiv(mini_ ? 360 : 850, dpi, 96), MulDiv(mini_ ? 204 : 550, dpi, 96)};
       return 0;
     }
     case WM_FONTCHANGE:

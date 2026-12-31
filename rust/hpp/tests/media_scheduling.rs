@@ -172,6 +172,11 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/'+mediaId,format:'
         manager.preload_media(&warm.session_id, 0.0).await.unwrap()["bytes"],
         18
     );
+    let usage = hghub_hpp::ipc::dispatch(&manager, "storage.usage".into(), json!({})).await.unwrap();
+    assert_eq!(usage["media"], 18);
+    let cleared = hghub_hpp::ipc::dispatch(&manager, "cache.clear".into(), json!({})).await.unwrap();
+    assert_eq!(cleared["media"], 0);
+    assert!(manager.sessions.has_active_plugin_session("fixture.priority"));
     let mut last_body = client.get(&play.url).send().await.unwrap();
     assert_eq!(last_body.chunk().await.unwrap().unwrap(), b"first".as_slice());
     let weak = Arc::downgrade(&manager);

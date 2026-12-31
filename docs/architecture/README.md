@@ -2,7 +2,7 @@
 
 [运行与测试](../DEVELOPMENT.md) · [HPP 插件设计](hpp-flutter.md) · [播放器选型与验收](player.md)
 
-当前开发范围为 Windows 和 Android，优先验证 Windows 体验。Windows 已通过进程内 Rust 宿主接通插件中心、单来源搜索、详情选集、播放和续播。Android 为交互预览。下文包含后续接入方案，实际进度见[项目首页](../../README.md)。
+当前开发范围为 Windows 和 Android，优先验证 Windows 体验。Windows 已通过进程内 Rust 宿主接通插件管理、订阅、首页多源随机播放、多来源分行搜索、详情选集、播放和续播。全选时保留各来源的独立结果。Android 为交互预览。下文包含后续接入方案，实际进度见[项目首页](../../README.md)。
 
 ## 一次播放经过哪些模块
 

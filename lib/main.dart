@@ -1,4 +1,10 @@
-import 'dart:io' show File, Platform;
+import 'dart:async';
+
+import 'package:flutter/gestures.dart'
+    show GestureBinding, PointerScrollEvent, PointerDeviceKind;
+
+import 'dart:convert';
+import 'dart:io' show File, Platform, HttpClient;
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble, PathMetric;
 
@@ -13,12 +19,19 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:hpp_flutter/hpp_flutter.dart';
 
+import 'preferences.dart';
+import 'overlays.dart';
+import 'features/hpp/search.dart';
+import 'features/hpp/catalog.dart';
 import 'features/hpp/workspace.dart';
 import 'playback/session.dart';
 import 'playback/local_playback.dart';
+part 'profile.dart';
+part 'settings.dart';
 part 'startup.dart';
 part 'browse.dart';
 part 'player.dart';
+part 'home.dart';
 part 'mobile.dart';
 part 'mobile_player.dart';
 
@@ -41,6 +54,11 @@ Future<void> main(List<String> arguments) async {
     sample = File(arguments.last).absolute;
   }
   WidgetsFlutterBinding.ensureInitialized();
+  preferences.open(
+    Platform.isAndroid
+        ? (await window.invokeMethod<String>('dataDirectory'))!
+        : '${Platform.environment['LOCALAPPDATA']}/HGhubFlutter',
+  );
   final theme = window.invokeMethod<bool>('readDark');
   final signature = await Signature.load();
   runApp(
@@ -69,12 +87,49 @@ class HubApp extends StatefulWidget {
   State<HubApp> createState() => _HubAppState();
 }
 
-class _HubAppState extends State<HubApp> {
-  late bool dark = widget.dark;
-  void toggle() {
-    setState(() => dark = !dark);
-    window.invokeMethod<bool>('dark', dark);
+class _HubAppState extends State<HubApp> with WidgetsBindingObserver {
+  bool get dark => switch (preferences.theme) {
+    'dark' => true,
+    'light' => false,
+    'system' =>
+      WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+          Brightness.dark,
+    _ => widget.dark,
+  };
+  late bool previous = widget.dark;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    preferences.addListener(changed);
+    syncTheme();
   }
+
+  void syncTheme() {
+    if (previous != dark) {
+      previous = dark;
+      window.invokeMethod<bool>('dark', dark);
+    }
+  }
+
+  void changed() {
+    syncTheme();
+    setState(() {});
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (preferences.theme == 'system') changed();
+  }
+
+  @override
+  void dispose() {
+    preferences.removeListener(changed);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void toggle() => preferences.set('theme', dark ? 'light' : 'dark');
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -83,6 +138,7 @@ class _HubAppState extends State<HubApp> {
       brightness: dark ? Brightness.dark : Brightness.light,
       fontFamily: Platform.isWindows ? 'Microsoft YaHei UI' : null,
       scaffoldBackgroundColor: Colors.transparent,
+      popupMenuTheme: hgMenuTheme(dark),
       splashFactory: NoSplash.splashFactory,
     ),
     home: Startup(
@@ -143,6 +199,23 @@ Widget icon(
   pad: 8,
 );
 
+Widget windowButton(
+  IconData glyph,
+  VoidCallback tap,
+  String hint, {
+  Color color = white,
+  double size = 18,
+}) => button(
+  SizedBox(
+    width: 45,
+    height: 35,
+    child: Icon(glyph, color: color, size: size),
+  ),
+  tap,
+  hint: hint,
+  radius: 0,
+);
+
 class Preview extends StatefulWidget {
   const Preview({super.key, required this.toggle, this.sample, this.openHost});
   final File? sample;
@@ -158,15 +231,28 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
     duration: const Duration(milliseconds: 500),
   );
   int page = 0, last = 2;
+  final history = <int>[];
+  final profileKey = GlobalKey<_ProfileState>();
+  final catalogKey = GlobalKey<CatalogState>();
+  final searchKey = GlobalKey<SourceSearchState>();
+  final visited = <int>{};
   int? movie;
   PlaybackSession? session;
   Hpp? host;
+  int revision = 0;
   String? hostError;
 
   @override
   void initState() {
     super.initState();
-    if (widget.openHost != null) startHost();
+    if (widget.openHost != null) {
+      if (preferences.start != 0 && widget.sample == null) {
+        page = last = preferences.start;
+        expand.value = 1;
+      }
+      startHost();
+    }
+    visited.add(page);
   }
 
   Future<void> startHost() async {
@@ -178,20 +264,58 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
         return;
       }
       setState(() => host = ready);
+      try {
+        final updates = await ready.startupUpdates();
+        if (mounted && updates['changed'] == true) setState(() => revision++);
+      } catch (e) {
+        if (mounted) {
+          showHGDialog<void>(
+            context: context,
+            builder: (c) => HGDialog(
+              title: const Text('插件更新失败'),
+              content: Text('$e'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(c),
+                  child: const Text('关闭'),
+                ),
+              ],
+            ),
+          );
+        }
+      }
     } catch (e) {
       if (mounted) setState(() => hostError = e.toString());
     }
   }
 
   void watch(PlaybackSession value) => setState(() => session = value);
-  bool full = false;
+  bool full = false, mini = false, pinned = false;
+  void togglePin() {
+    setState(() => pinned = !pinned);
+    window.invokeMethod('pin', pinned);
+  }
+
+  void toggleMini() {
+    if (full) fullscreen();
+    setState(() {
+      if (page == 0) movie = 0;
+      mini = !mini;
+    });
+    window.invokeMethod('mini', mini);
+  }
+
   @override
   void dispose() {
     expand.dispose();
     super.dispose();
   }
 
-  void go(int i) {
+  void go(int i, {bool returning = false}) {
+    if (i == page) return;
+    if (!returning) history.add(page);
+    visited.add(i);
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       movie = null;
       page = i;
@@ -206,20 +330,29 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
 
   void play(int i) => setState(() => movie = i);
   void fullscreen() {
+    if (mini) toggleMini();
     window.invokeMethod('fullscreen');
     setState(() => full = !full);
   }
 
   void back() {
+    if (mini) {
+      toggleMini();
+      return;
+    }
     if (full) {
       fullscreen();
     } else if (movie != null || session != null) {
+      if (pinned) togglePin();
       setState(() {
         movie = null;
         session = null;
       });
     } else {
-      go(0);
+      if (page == 1 && catalogKey.currentState?.back() == true) return;
+      if (page == 2 && searchKey.currentState?.closeExpanded() == true) return;
+      if (page == 4 && profileKey.currentState?.back() == true) return;
+      if (history.isNotEmpty) go(history.removeLast(), returning: true);
     }
   }
 
@@ -227,11 +360,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final size = MediaQuery.sizeOf(context);
-    final scale = (size.width / 1260).clamp(
-      .74,
-      math.max(.74, size.height / 650),
-    );
-    final w = size.width / scale, h = size.height / scale;
+    final w = size.width, h = size.height;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): back,
@@ -246,240 +375,252 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
           child: Stack(
             children: [
               Positioned.fill(
-                child: FittedBox(
-                  child: SizedBox(
-                    width: w,
-                    height: h,
-                    child: AnimatedBuilder(
-                      animation: expand,
-                      builder: (context, _) {
-                        final t = Curves.easeInOutCubicEmphasized.transform(
-                          expand.value,
-                        );
-                        final rail = (w * .213).clamp(238.0, 303.0);
-                        final player = movie != null || session != null;
-                        final fg = player
-                            ? white
-                            : Color.lerp(white, dark ? white : ink, t)!;
-                        return prism.LiquidGlassHost(
-                          enabled: t < 1 && !player && !full,
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              ColoredBox(
-                                color: dark
-                                    ? const Color(0x9c151516)
-                                    : const Color(0x99f7f2ed),
-                              ),
-                              if (t > 0) ...[
-                                if (widget.openHost != null &&
-                                    (last == 2 || last == 3))
-                                  if (host == null)
-                                    Center(
-                                      child: hostError == null
-                                          ? const CircularProgressIndicator()
-                                          : TextButton(
-                                              onPressed: startHost,
-                                              child: Text('$hostError · 重试'),
-                                            ),
-                                    )
-                                  else
-                                    HppWorkspace(
-                                      key: ValueKey(last),
-                                      host: host!,
-                                      rail: rail,
-                                      search: last == 2,
-                                      toggle: widget.toggle,
-                                      play: watch,
-                                      manage: () => go(3),
-                                    )
-                                else
-                                  Browse(
-                                    key: ValueKey(last),
-                                    page: last,
-                                    toggle: widget.toggle,
-                                    onPlay: play,
-                                    rail: rail,
-                                  ),
-                              ],
-                              if (player || t < 1)
-                                IgnorePointer(
-                                  ignoring: !player && page != 0,
-                                  child: Opacity(
-                                    opacity: player ? 1 : 1 - t,
-                                    child: Player(
-                                      session: session,
-                                      key: ValueKey((
-                                        session,
-                                        movie ?? 0,
-                                        player && page != 0,
-                                      )),
-                                      index: movie ?? 0,
-                                      sample: player && page != 0
-                                          ? null
-                                          : widget.sample,
-                                      full: full,
-                                      onFull: fullscreen,
-                                      more: player ? null : () => play(0),
-                                    ),
-                                  ),
-                                ),
-                              if (!full) ...[
-                                Positioned(
-                                  top: 0,
-                                  left: 0,
-                                  right: 135,
-                                  height: 50,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onPanStart: (_) =>
-                                        window.invokeMethod('drag'),
-                                    onDoubleTap: player
-                                        ? null
-                                        : () => window.invokeMethod('maximize'),
-                                    child: Align(
-                                      alignment: Alignment.centerLeft,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          left: 20,
-                                        ),
-                                        child: player
-                                            ? icon(
-                                                LucideIcons.arrowLeft,
-                                                back,
-                                                '返回',
-                                                color: white,
-                                              )
-                                            : SvgPicture.asset(
-                                                'assets/hghub.svg',
-                                                key: Startup.target(context),
-                                                width: 108 + 10 * t,
-                                                semanticsLabel: 'HGhub',
-                                                colorFilter: ColorFilter.mode(
-                                                  fg,
-                                                  BlendMode.srcIn,
-                                                ),
-                                              ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 0,
-                                  right: 0,
-                                  child: Row(
+                child: AnimatedBuilder(
+                  animation: expand,
+                  builder: (context, _) {
+                    final t = Curves.easeInOutCubicEmphasized.transform(
+                      expand.value,
+                    );
+                    final rail = (w * .213).clamp(238.0, 303.0);
+                    final player = movie != null || session != null;
+                    final fg = player
+                        ? white
+                        : Color.lerp(white, dark ? white : ink, t)!;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ColoredBox(
+                          color: dark
+                              ? const Color(0x9c151516)
+                              : const Color(0x99f7f2ed),
+                        ),
+                        for (final section in visited.where((i) => i != 0))
+                          Offstage(
+                            key: ValueKey(section),
+                            offstage: section != last || t == 0 || player,
+                            child: ExcludeFocus(
+                              excluding: page != section || player,
+                              child: TickerMode(
+                                enabled: page == section && !player,
+                                child: OverflowBox(
+                                  minWidth: math.max(850, w),
+                                  maxWidth: math.max(850, w),
+                                  minHeight: math.max(550, h),
+                                  maxHeight: math.max(550, h),
+                                  child: Stack(
+                                    fit: StackFit.expand,
                                     children: [
-                                      for (final (i, ic) in [
-                                        LucideIcons.minus,
-                                        LucideIcons.square,
-                                        LucideIcons.x,
-                                      ].indexed)
-                                        button(
-                                          SizedBox(
-                                            width: 45,
-                                            height: 35,
-                                            child: Icon(
-                                              ic,
-                                              color: fg,
-                                              size: i == 1 ? 16 : 20,
-                                            ),
-                                          ),
-                                          () => window.invokeMethod(
-                                            [
-                                              'minimize',
-                                              'maximize',
-                                              'close',
-                                            ][i],
-                                          ),
-                                          radius: 0,
+                                      if (widget.openHost != null &&
+                                          (section == 1 ||
+                                              section == 2 ||
+                                              section == 3 ||
+                                              section == 4))
+                                        if (host == null)
+                                          Center(
+                                            child: hostError == null
+                                                ? const CircularProgressIndicator()
+                                                : TextButton(
+                                                    onPressed: startHost,
+                                                    child: Text(
+                                                      '$hostError · 重试',
+                                                    ),
+                                                  ),
+                                          )
+                                        else if (section == 4)
+                                          Profile(
+                                            key: profileKey,
+                                            host: host!,
+                                            rail: rail,
+                                            toggle: widget.toggle,
+                                            play: watch,
+                                            playing:
+                                                page != 4 || session != null,
+                                          )
+                                        else
+                                          HppWorkspace(
+                                            catalogKey: section == 1
+                                                ? catalogKey
+                                                : null,
+                                            searchKey: section == 2
+                                                ? searchKey
+                                                : null,
+                                            key: ValueKey((
+                                              section,
+                                              revision,
+                                              preferences.complete,
+                                            )),
+                                            active: page == section,
+                                            host: host!,
+                                            rail: rail,
+                                            search: section == 2,
+                                            toggle: widget.toggle,
+                                            play: watch,
+                                            manage: () => go(3),
+                                          )
+                                      else
+                                        Browse(
+                                          key: ValueKey(section),
+                                          page: section,
+                                          toggle: widget.toggle,
+                                          onPlay: play,
+                                          rail: rail,
                                         ),
                                     ],
                                   ),
                                 ),
-                                if (!player) ...navigation(t, rail, h),
-                              ],
-                            ],
+                              ),
+                            ),
                           ),
-                        );
-                      },
-                    ),
-                  ),
+                        if (visited.contains(0))
+                          Offstage(
+                            key: const ValueKey('home'),
+                            offstage: t == 1 || page != 0 && player,
+                            child: ExcludeFocus(
+                              excluding: page != 0,
+                              child: IgnorePointer(
+                                ignoring: page != 0,
+                                child: Opacity(
+                                  opacity: 1 - t,
+                                  child:
+                                      widget.openHost != null &&
+                                          widget.sample == null
+                                      ? ColoredBox(
+                                          color: Colors.black,
+                                          child: host == null
+                                              ? Center(
+                                                  child: hostError == null
+                                                      ? const CircularProgressIndicator(
+                                                          color: white,
+                                                        )
+                                                      : TextButton(
+                                                          onPressed: startHost,
+                                                          child: Text(
+                                                            '$hostError · 重试',
+                                                          ),
+                                                        ),
+                                                )
+                                              : HomeFeed(
+                                                  key: ValueKey((
+                                                    preferences.complete,
+                                                    preferences.homeMode,
+                                                    preferences.homeIds.join(
+                                                      ',',
+                                                    ),
+                                                    preferences.autoplay,
+                                                  )),
+                                                  active: page == 0,
+                                                  host: host!,
+                                                  full: page == 0 && full,
+                                                  onFull: fullscreen,
+                                                  more: page == 0 && player
+                                                      ? null
+                                                      : () => play(0),
+                                                  manage: () {
+                                                    if (full) fullscreen();
+                                                    go(3);
+                                                  },
+                                                ),
+                                        )
+                                      : Player(
+                                          index: 0,
+                                          active: page == 0,
+                                          sample: widget.sample,
+                                          full: page == 0 && full,
+                                          onFull: fullscreen,
+                                          more: page == 0 && player
+                                              ? null
+                                              : () => play(0),
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (player && page != 0)
+                          Player(
+                            key: ObjectKey(session ?? movie),
+                            session: session,
+                            index: movie ?? 0,
+                            advance: watch,
+                            full: full,
+                            onFull: fullscreen,
+                          ),
+                        if (!full) ...[
+                          if (!player)
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 135,
+                              height: 50,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onPanStart: (_) => window.invokeMethod('drag'),
+                                onDoubleTap: player
+                                    ? null
+                                    : () => window.invokeMethod('maximize'),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(left: 20),
+                                    child: SvgPicture.asset(
+                                      'assets/hghub.svg',
+                                      key: Startup.target(context),
+                                      width: 108 + 10 * t,
+                                      semanticsLabel: 'HGhub',
+                                      colorFilter: ColorFilter.mode(
+                                        fg,
+                                        BlendMode.srcIn,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (!player)
+                            Positioned(
+                              top: 0,
+                              right: 0,
+                              child: Row(
+                                children: [
+                                  windowButton(
+                                    LucideIcons.minus,
+                                    () => window.invokeMethod('minimize'),
+                                    '最小化',
+                                    color: fg,
+                                    size: 20,
+                                  ),
+                                  windowButton(
+                                    LucideIcons.square,
+                                    () => window.invokeMethod('maximize'),
+                                    '最大化',
+                                    color: fg,
+                                    size: 16,
+                                  ),
+                                  windowButton(
+                                    LucideIcons.x,
+                                    () => window.invokeMethod('close'),
+                                    '关闭窗口',
+                                    color: fg,
+                                    size: 20,
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ],
+                    );
+                  },
                 ),
               ),
               if (!full) ...resizeEdges(),
+              if (!full && movie == null && session == null)
+                Positioned.fill(
+                  child: _DesktopNavigation(page: page, expand: expand, go: go),
+                ),
             ],
           ),
         ),
       ),
     );
-  }
-
-  List<Widget> navigation(double t, double rail, double h) {
-    double mix(double a, double b) => lerpDouble(a, b, t)!;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final mid = h * .445;
-    return [
-      if (t < 1)
-        Positioned.fromRect(
-          rect: Rect.lerp(
-            Rect.fromLTWH(10, mid - 152, 60, 304),
-            Rect.fromLTWH(0, 0, rail, h),
-            t,
-          )!,
-          child: IgnorePointer(
-            child: prism.LiquidGlassFade(
-              opacity: AlwaysStoppedAnimation(1 - t),
-              child: prism.LiquidGlass(
-                style: prism.LiquidGlassStyle(
-                  tint: dark
-                      ? const Color(0x8015151a)
-                      : const Color(0x96fff9ef),
-                  blur: 9,
-                  saturation: 1.35,
-                  rim: .8,
-                  rimWidth: 1.4,
-                  hairline: .35,
-                ),
-                borderRadius: BorderRadius.circular(31 * (1 - t)),
-                shadows: const [
-                  BoxShadow(
-                    color: Color(0x22000000),
-                    blurRadius: 12,
-                    offset: Offset(0, 4),
-                  ),
-                ],
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
-        ),
-      for (final (i, ic) in nav.indexed)
-        Positioned(
-          left:
-              mix(18, rail / 2 - 22) +
-              (i - 2) * rail / 5 * math.sin(t * math.pi / 2),
-          top: mix(mid - 22, 73) + (i - 2) * 55 * math.cos(t * math.pi / 2),
-          child: button(
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 210),
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: page == i ? (dark ? white : ink) : Colors.transparent,
-              ),
-              child: Icon(
-                ic,
-                color: (page == i) != dark ? white : ink,
-                size: 25,
-              ),
-            ),
-            () => go(i),
-            hint: ['首页', '分类', '搜索', '插件', '我的'][i],
-            radius: 25,
-          ),
-        ),
-    ];
   }
 
   Iterable<Widget> resizeEdges() sync* {
@@ -514,5 +655,225 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
         ),
       );
     }
+  }
+}
+
+class _DesktopNavigation extends StatefulWidget {
+  const _DesktopNavigation({
+    required this.page,
+    required this.expand,
+    required this.go,
+  });
+
+  final int page;
+  final Animation<double> expand;
+  final ValueChanged<int> go;
+
+  @override
+  State<_DesktopNavigation> createState() => _DesktopNavigationState();
+}
+
+class _DesktopNavigationState extends State<_DesktopNavigation>
+    with SingleTickerProviderStateMixin {
+  late final reveal = AnimationController(
+    vsync: this,
+    value: 1,
+    duration: const Duration(milliseconds: 350),
+    reverseDuration: const Duration(milliseconds: 260),
+  );
+  Timer? hide;
+  bool hovering = false;
+  bool focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    scheduleHide();
+  }
+
+  @override
+  void didUpdateWidget(_DesktopNavigation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.page != widget.page) {
+      hide?.cancel();
+      hovering = false;
+      reveal.value = 1;
+      if (widget.page == 0) scheduleHide();
+    }
+  }
+
+  void scheduleHide([int milliseconds = 1800]) {
+    hide?.cancel();
+    if (widget.page != 0 || hovering || focused) return;
+    hide = Timer(Duration(milliseconds: milliseconds), () {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        reveal.value = 0;
+      } else {
+        reveal.reverse();
+      }
+    });
+  }
+
+  void show() {
+    hide?.cancel();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      reveal.value = 1;
+    } else {
+      reveal.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    hide?.cancel();
+    reveal.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Size(:width, :height) = MediaQuery.sizeOf(context);
+    final rail = (width * .213).clamp(238.0, 303.0);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Focus(
+      canRequestFocus: false,
+      onFocusChange: (value) {
+        focused = value;
+        if (value) {
+          show();
+        } else {
+          scheduleHide(350);
+        }
+      },
+      child: AnimatedBuilder(
+        animation: Listenable.merge([widget.expand, reveal]),
+        builder: (context, _) {
+          final t = Curves.easeInOutCubicEmphasized.transform(
+            widget.expand.value,
+          );
+          double mix(double a, double b) => lerpDouble(a, b, t)!;
+          final progress = reveal.value;
+          final stretch = const Cubic(.28, -.18, .22, 1.16).transform(progress);
+          final spread = const Cubic(.36, 0, .25, 1.22).transform(progress);
+          final icons = const Interval(
+            .31,
+            .83,
+            curve: Curves.easeOut,
+          ).transform(progress);
+          final mid = height * (.5 - .055 * stretch);
+          final left = 10 * stretch.clamp(0.0, 1.0);
+          final w = 6 + 50 * spread;
+          final h = 36 + 252 * stretch;
+          final selected = Color.lerp(white, dark ? white : ink, t)!;
+          final foreground = Color.lerp(ink, dark ? ink : white, t)!;
+          return Stack(
+            children: [
+              if (t < 1)
+                Positioned.fromRect(
+                  rect: Rect.lerp(
+                    Rect.fromLTWH(left, mid - h / 2, w, h),
+                    Rect.fromLTWH(0, 0, rail, height),
+                    t,
+                  )!,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Color.lerp(
+                          const Color(0xff39393e),
+                          Colors.black,
+                          icons,
+                        )!.withValues(alpha: 1 - t),
+                        borderRadius: BorderRadius.circular(w / 2 * (1 - t)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: .16 * (1 - t),
+                            ),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              for (final (i, ic) in nav.indexed)
+                Positioned(
+                  left:
+                      mix(left + w / 2 - 22, rail / 2 - 22) +
+                      (i - 2) * rail / 5 * math.sin(t * math.pi / 2),
+                  top:
+                      mix(mid - 22, 73) +
+                      (i - 2) * 52 * stretch * math.cos(t * math.pi / 2),
+                  child: IgnorePointer(
+                    ignoring: progress < .65,
+                    child: Opacity(
+                      opacity: icons,
+                      child: Transform.scale(
+                        scale: spread,
+                        child: button(
+                          AnimatedContainer(
+                            duration: const Duration(milliseconds: 210),
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: widget.page == i
+                                  ? selected
+                                  : Colors.transparent,
+                            ),
+                            child: Icon(
+                              ic,
+                              color: widget.page == i ? foreground : selected,
+                              size: mix(23, 25),
+                            ),
+                          ),
+                          () => widget.go(i),
+                          hint: ['首页', '分类', '搜索', '插件', '我的'][i],
+                          radius: 25,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (widget.page == 0 && icons == 0)
+                Positioned(
+                  left: 5,
+                  top: mid - 24,
+                  width: 32,
+                  height: 48,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      show();
+                      scheduleHide(2600);
+                    },
+                    child: Semantics(label: '展开导航', button: true),
+                  ),
+                ),
+              if (widget.page == 0)
+                Positioned(
+                  left: 0,
+                  top: mid - 156,
+                  width: left + w + 16,
+                  height: 312,
+                  child: MouseRegion(
+                    opaque: false,
+                    hitTestBehavior: HitTestBehavior.translucent,
+                    onEnter: (_) {
+                      hovering = true;
+                      show();
+                    },
+                    onExit: (_) {
+                      hovering = false;
+                      scheduleHide(350);
+                    },
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }

@@ -42,8 +42,14 @@ class MobilePreview extends StatefulWidget {
 }
 
 class _MobilePreviewState extends State<MobilePreview> {
-  int tab = 0, source = 0, genre = 0, filter = 0;
-  bool searching = false, subscriptions = false, findPlugin = false;
+  int tab = const [0, 1, 1, 2, 3][preferences.start],
+      source = 0,
+      genre = 0,
+      filter = 0;
+  bool clean = false;
+  bool searching = preferences.start == 2,
+      subscriptions = false,
+      findPlugin = false;
   final query = TextEditingController(text: _films.first);
   final pluginQuery = TextEditingController();
   final selected = {..._providers};
@@ -62,7 +68,9 @@ class _MobilePreviewState extends State<MobilePreview> {
     super.dispose();
   }
 
-  void go(int i) {
+  final history = <int>[];
+  void go(int i, {bool returning = false}) {
+    if (tab != i && !returning) history.add(tab);
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       tab = i;
@@ -78,7 +86,7 @@ class _MobilePreviewState extends State<MobilePreview> {
     if (searching || findPlugin) {
       go(tab);
     } else {
-      go(0);
+      if (history.isNotEmpty) go(history.removeLast(), returning: true);
     }
   }
 
@@ -89,7 +97,7 @@ class _MobilePreviewState extends State<MobilePreview> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final light = home || dark;
     return PopScope(
-      canPop: home,
+      canPop: history.isEmpty && !searching && !findPlugin,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) back();
       },
@@ -111,7 +119,7 @@ class _MobilePreviewState extends State<MobilePreview> {
               fit: StackFit.expand,
               children: [
                 Positioned.fill(
-                  bottom: home ? safe.bottom + 48 : keyboard,
+                  bottom: home && !clean ? safe.bottom + 48 : keyboard,
                   child: AnimatedSwitcher(
                     transitionBuilder: (child, animation) => SlideTransition(
                       position:
@@ -128,12 +136,19 @@ class _MobilePreviewState extends State<MobilePreview> {
                     ),
                     duration: const Duration(milliseconds: 260),
                     child: KeyedSubtree(
-                      key: ValueKey((tab, searching)),
+                      key: PageStorageKey((tab, searching)),
                       child: home
-                          ? MobilePlayer(
-                              index: 0,
-                              onMore: () => play(0),
-                              onSearch: openSearch,
+                          ? PageView.builder(
+                              scrollDirection: Axis.vertical,
+                              itemCount: _films.length,
+                              onPageChanged: (_) =>
+                                  setState(() => clean = false),
+                              itemBuilder: (_, i) => MobilePlayer(
+                                index: i,
+                                onMore: () => play(i),
+                                onSearch: openSearch,
+                                onClean: (v) => setState(() => clean = v),
+                              ),
                             )
                           : SafeArea(
                               bottom: false,
@@ -151,7 +166,7 @@ class _MobilePreviewState extends State<MobilePreview> {
                     ),
                   ),
                 ),
-                if (keyboard == 0 && !searching)
+                if (keyboard == 0 && !searching && !(home && clean))
                   Positioned(
                     left: 0,
                     right: 0,
@@ -246,9 +261,11 @@ class _MobilePreviewState extends State<MobilePreview> {
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
                                         SizedBox(
-                                          height: 24 * t,
+                                          height: preferences.tabIcons
+                                              ? 24 * t
+                                              : 0,
                                           child: Transform.scale(
-                                            scale: t,
+                                            scale: preferences.tabIcons ? t : 0,
                                             child: Icon(
                                               nav[[0, 1, 3, 4][i]],
                                               size: 20,
@@ -259,7 +276,9 @@ class _MobilePreviewState extends State<MobilePreview> {
                                         ),
                                         label(
                                           text,
-                                          16 - 5 * t,
+                                          preferences.tabIcons
+                                              ? 16 - 5 * t
+                                              : 14,
                                           bold: i == tab,
                                           color: Color.lerp(
                                             i == tab ? white : Colors.white70,
@@ -483,76 +502,82 @@ class _MobilePreviewState extends State<MobilePreview> {
 
   Future<void> chooseSources() async {
     final draft = {...selected};
-    final result = await showModalBottomSheet<bool>(
+    final result = await showHGSheet<bool>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: card,
-      showDragHandle: true,
+      snap: true,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      label('搜索来源', 22, bold: true),
-                      const Spacer(),
-                      Checkbox(
-                        activeColor: fg,
-                        checkColor: bg,
-                        value: draft.length == _providers.length,
-                        onChanged: (all) => update(
-                          () => all! ? draft.addAll(_providers) : draft.clear(),
-                        ),
-                      ),
-                      const Text('全选'),
-                    ],
-                  ),
-                  for (final s in _providers)
-                    CheckboxListTile(
-                      value: draft.contains(s),
+
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    label('搜索来源', 22, bold: true),
+                    const Spacer(),
+                    Checkbox(
                       activeColor: fg,
                       checkColor: bg,
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: label(s, 16),
-                      secondary: CircleAvatar(
-                        backgroundColor: bg,
-                        foregroundColor: fg,
-                        radius: 16,
-                        child: Text(s[0]),
+                      value: draft.length == _providers.length,
+                      onChanged: (all) => update(
+                        () => all! ? draft.addAll(_providers) : draft.clear(),
                       ),
-                      onChanged: (yes) => update(() {
-                        if (yes!) {
-                          draft.add(s);
-                        } else {
-                          draft.remove(s);
-                        }
-                      }),
                     ),
-                  Row(
+                    const Text('全选'),
+                  ],
+                ),
+                Expanded(
+                  child: ListView(
+                    primary: true,
+                    padding: EdgeInsets.zero,
                     children: [
-                      label('已选 ${draft.length} 项', 16),
-                      const Spacer(),
-                      button(
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 22,
-                            vertical: 10,
+                      for (final s in _providers)
+                        CheckboxListTile(
+                          value: draft.contains(s),
+                          activeColor: fg,
+                          checkColor: bg,
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          title: label(s, 16),
+                          secondary: CircleAvatar(
+                            backgroundColor: bg,
+                            foregroundColor: fg,
+                            radius: 16,
+                            child: Text(s[0]),
                           ),
-                          child: label('完成', 16, color: bg),
+                          onChanged: (yes) => update(() {
+                            if (yes!) {
+                              draft.add(s);
+                            } else {
+                              draft.remove(s);
+                            }
+                          }),
                         ),
-                        () => Navigator.pop(ctx, true),
-                        fill: fg,
-                        radius: 16,
-                      ),
                     ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    label('已选 ${draft.length} 项', 16),
+                    const Spacer(),
+                    button(
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 10,
+                        ),
+                        child: label('完成', 16, color: bg),
+                      ),
+                      () => Navigator.pop(ctx, true),
+                      fill: fg,
+                      radius: 16,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
@@ -651,7 +676,7 @@ class _MobilePreviewState extends State<MobilePreview> {
             ),
             icon(
               LucideIcons.plus,
-              () => showModalBottomSheet<void>(
+              () => showHGSheet<void>(
                 context: context,
                 builder: (ctx) => SafeArea(
                   child: ListTile(
@@ -766,7 +791,6 @@ class _MobilePreviewState extends State<MobilePreview> {
             widget.toggle,
             '切换主题',
           ),
-          const Icon(LucideIcons.settings),
         ],
       ),
       gap,
@@ -831,7 +855,7 @@ class _MobilePreviewState extends State<MobilePreview> {
           color: card,
           child: Row(
             children: [
-              for (final (i, s) in ['观看历史', '我的收藏', '离线缓存'].indexed)
+              for (final (i, s) in ['观看历史', '我的收藏', '偏好设置'].indexed)
                 Expanded(
                   child: button(
                     Padding(
@@ -842,7 +866,7 @@ class _MobilePreviewState extends State<MobilePreview> {
                             [
                               LucideIcons.history,
                               LucideIcons.star,
-                              LucideIcons.download,
+                              LucideIcons.slidersHorizontal,
                             ][i],
                           ),
                           const SizedBox(height: 6),
@@ -850,20 +874,34 @@ class _MobilePreviewState extends State<MobilePreview> {
                         ],
                       ),
                     ),
-                    () => showModalBottomSheet<void>(
-                      context: context,
-                      builder: (ctx) => SafeArea(
-                        child: ListTile(
-                          title: Text(s),
-                          subtitle: Text(_films.first),
-                          trailing: const Icon(LucideIcons.play),
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            play(0);
-                          },
-                        ),
-                      ),
-                    ),
+                    () => i == 2
+                        ? Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (context) => Scaffold(
+                                backgroundColor: Theme.of(context)
+                                    .colorScheme
+                                    .surface,
+                                appBar: AppBar(title: const Text('偏好设置')),
+                                body: const SafeArea(
+                                  child: SettingsPage(mobile: true),
+                                ),
+                              ),
+                            ),
+                          )
+                        : showHGSheet<void>(
+                            context: context,
+                            builder: (ctx) => SafeArea(
+                              child: ListTile(
+                                title: Text(s),
+                                subtitle: Text(_films.first),
+                                trailing: const Icon(LucideIcons.play),
+                                onTap: () {
+                                  Navigator.pop(ctx);
+                                  play(0);
+                                },
+                              ),
+                            ),
+                          ),
                   ),
                 ),
             ],
@@ -871,35 +909,11 @@ class _MobilePreviewState extends State<MobilePreview> {
         ),
       ),
       gap,
-      label('管理', 18, bold: true),
-      const SizedBox(height: 10),
-      rounded(
-        Material(
-          color: card,
-          child: Column(
-            children: [
-              for (final (i, s) in ['插件管理', '播放设置', '外观与导航', '数据与缓存'].indexed)
-                ListTile(
-                  leading: Icon(
-                    [
-                      LucideIcons.puzzle,
-                      LucideIcons.squarePlay,
-                      LucideIcons.paintbrush,
-                      LucideIcons.database,
-                    ][i],
-                    size: 21,
-                  ),
-                  title: label(s, 16),
-                  trailing: const Icon(LucideIcons.chevronRight, size: 18),
-                  onTap: i == 0
-                      ? () => go(2)
-                      : i == 2
-                      ? widget.toggle
-                      : null,
-                ),
-            ],
-          ),
-        ),
+      ListTile(
+        leading: const Icon(LucideIcons.puzzle),
+        title: label('插件管理', 16),
+        trailing: const Icon(LucideIcons.chevronRight),
+        onTap: () => go(2),
       ),
     ],
   );

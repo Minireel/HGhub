@@ -13,6 +13,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hghub/window")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "dataDirectory" -> result.success(filesDir.absolutePath)
                     "readDark" -> result.success(prefs.getBoolean("dark", false))
                     "dark" -> {
                         val dark = call.arguments as Boolean

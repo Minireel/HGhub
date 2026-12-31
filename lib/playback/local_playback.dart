@@ -1,29 +1,59 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../preferences.dart';
 import 'session.dart';
 
 import 'package:flutter/widgets.dart';
+import 'package:hpp_flutter/hpp_flutter.dart' show PluginFailure;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 class LocalPlayback extends ChangeNotifier {
-  LocalPlayback(File? file, this.session) {
+  LocalPlayback(
+    File? file,
+    this.session,
+    ValueChanged<PlaybackSession>? advance, {
+    this.nextWork,
+    this.active = true,
+  }) {
     MediaKit.ensureInitialized();
     player = Player();
-    video = Video(
-      controller: VideoController(
-        player,
-        configuration: const VideoControllerConfiguration(
-          enableHardwareAcceleration: false,
-          hwdec: "no",
-        ),
-      ),
-      controls: NoVideoControls,
-      subtitleViewConfiguration: const SubtitleViewConfiguration(
-        padding: EdgeInsets.fromLTRB(32, 0, 32, 180),
+    if (preferences.muted) player.setVolume(0).catchError(report);
+    controller = VideoController(
+      player,
+      configuration: const VideoControllerConfiguration(
+        enableHardwareAcceleration: false,
+        hwdec: "no",
       ),
     );
+    resumeOnReturn = !active;
+    listen(advance, file);
+  }
+  bool active;
+  bool resumeOnReturn = false;
+  void setActive(bool value) {
+    active = value;
+    if (!active) {
+      resumeOnReturn =
+          player.state.playing || player.state.duration == Duration.zero;
+      player.pause().catchError(report);
+    } else if (resumeOnReturn) {
+      player.play().catchError(report);
+    }
+  }
+
+  VoidCallback? nextWork;
+  late final VideoController controller;
+  Widget video(BoxFit fit) => Video(
+    controller: controller,
+    fit: fit,
+    controls: NoVideoControls,
+    subtitleViewConfiguration: const SubtitleViewConfiguration(
+      padding: EdgeInsets.fromLTRB(32, 0, 32, 180),
+    ),
+  );
+  void listen(ValueChanged<PlaybackSession>? advance, File? file) {
     final events = player.stream;
     for (final stream in <Stream<Object>>[
       events.playing,
@@ -40,6 +70,10 @@ class LocalPlayback extends ChangeNotifier {
     if (session case final current?) {
       subscriptions.add(
         events.playing.listen((playing) {
+          if (playing && !active) {
+            player.pause().catchError(report);
+            return;
+          }
           if (reloading) return;
           current.activity(playing).catchError(report);
           if (!playing) save();
@@ -47,15 +81,36 @@ class LocalPlayback extends ChangeNotifier {
       );
       subscriptions.add(
         events.completed.listen((done) {
-          if (done) save();
+          if (!done || disposed || reloading) return;
+          save();
+          if (preferences.autoNext && nextWork != null) {
+            nextWork!();
+          } else if (preferences.autoNext && advance != null) {
+            expiry?.cancel();
+            reloading = true;
+            current
+                .nextEpisode()
+                .then((next) async {
+                  if (next == null) return;
+                  if (disposed) {
+                    await next.close();
+                  } else {
+                    advance(next);
+                  }
+                })
+                .catchError(report)
+                .whenComplete(() => reloading = false);
+          }
         }),
       );
       checkpoint = Timer.periodic(const Duration(seconds: 10), (_) {
         if (player.state.playing) save();
       });
-      openSession(current.resume, true).catchError(report);
+      openSession(current.resume, active).catchError(report);
     } else {
-      player.open(Media(file!.uri.toString())).catchError(report);
+      player
+          .open(Media(file!.uri.toString()), play: preferences.autoplay)
+          .catchError(report);
     }
   }
 
@@ -76,7 +131,7 @@ class LocalPlayback extends ChangeNotifier {
   Future<void> openSession(Duration start, bool play) async {
     final current = session!;
     expiry?.cancel();
-    await player.open(Media(current.url, start: start), play: play);
+    await player.open(Media(current.url, start: start), play: play && active);
     if (disposed) return;
     final info = current.media['playback'];
     for (final track in info['subtitles'] ?? []) {
@@ -104,12 +159,35 @@ class LocalPlayback extends ChangeNotifier {
 
   void onError(String message) {
     if (disposed || reloading) return;
-    if (session == null || retried) {
+    if (session == null || retried && !preferences.fallback) {
       report(message);
+      return;
+    }
+    if (retried) {
+      fallback(message);
       return;
     }
     retried = true;
     refresh();
+  }
+
+  Future<void> fallback(Object reason) async {
+    final state = player.state;
+    reloading = true;
+    expiry?.cancel();
+    try {
+      if (!await session!.switchStream()) {
+        report(reason);
+        return;
+      }
+      if (disposed) return;
+      await openSession(state.position, true);
+      if (!disposed) await session!.activity(player.state.playing);
+    } catch (e) {
+      report(e);
+    } finally {
+      reloading = false;
+    }
   }
 
   Future<void> refresh() async {
@@ -125,14 +203,26 @@ class LocalPlayback extends ChangeNotifier {
       );
       if (!disposed) await session!.activity(player.state.playing);
     } catch (e) {
-      report(e);
+      if (!disposed &&
+          preferences.fallback &&
+          e is PluginFailure &&
+          const {
+            'NETWORK',
+            'TIMEOUT',
+            'UNSUPPORTED',
+            'UPSTREAM_CHANGED',
+          }.contains(e.code)) {
+        await fallback(e);
+      } else {
+        report(e);
+      }
     } finally {
       reloading = false;
     }
   }
 
   late final Player player;
-  late final Video video;
+
   final subscriptions = <StreamSubscription<Object>>[];
   String? error;
 

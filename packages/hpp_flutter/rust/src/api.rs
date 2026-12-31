@@ -13,7 +13,14 @@ impl Host {
         let root = PathBuf::from(directory);
         std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
         proxy::bind(&root);
-        let manager = Arc::new(PluginManager::open(root).map_err(|e| e.to_string())?);
+        hghub_hpp::network_policy::bind_security(&root);
+        let manager = PluginManager::open(root).map_err(|e| e.to_string())?;
+        #[cfg(windows)]
+        let manager = match crate::windows_login::WindowsLogin::detect() {
+            Some(provider) => manager.with_web_login(Arc::new(provider)),
+            None => manager,
+        };
+        let manager = Arc::new(manager);
         let media: Value = serde_json::from_str(&capabilities).map_err(|e| e.to_string())?;
         ipc::dispatch(&manager, "host.media.configure".into(), media)
             .await
@@ -23,7 +30,15 @@ impl Host {
     }
 
     pub async fn dispatch(&self, action: String, params: String) -> Result<String, String> {
-        let args = serde_json::from_str(&params).map_err(|e| e.to_string())?;
+        let args: Value = serde_json::from_str(&params).map_err(|e| e.to_string())?;
+        if action == "security.get" {
+            return Ok(json!({"value":hghub_hpp::network_policy::strict_security()}).to_string());
+        }
+        if action == "security.set" {
+            let strict = args["strict"].as_bool().ok_or("缺少严格安全模式设置")?;
+            hghub_hpp::network_policy::set_strict_security(strict)?;
+            return Ok(json!({"value":strict}).to_string());
+        }
         let response = match ipc::dispatch(&self.manager, action, args).await {
             Ok(value) => json!({"value":value}),
             Err(error) => json!({"error":error}),

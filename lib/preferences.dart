@@ -1,0 +1,42 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/widgets.dart';
+
+final preferences = Preferences();
+
+class Preferences extends ChangeNotifier {
+  File? _file;
+  Map<String, dynamic> _data = {};
+  void open(String directory) {
+    final file = File('$directory/preferences.json');
+    file.parent.createSync(recursive: true);
+    _file = file;
+    if (file.existsSync()) _data = jsonDecode(file.readAsStringSync());
+    muted = muteOnStartup;
+  }
+
+  String get homeMode => _data['home']?['mode'] ?? '全选';
+  List<String> get homeIds =>
+      (_data['home']?['ids'] as List?)?.cast<String>() ?? [];
+  bool muted = false;
+  String? get theme => _data['theme'];
+  int get start => _data['start'] ?? 0;
+  int get columns => _data['columns'] ?? 0;
+  bool get complete => _data['complete'] ?? false;
+  bool get tabIcons => _data['icons'] ?? true;
+  bool get autoplay => _data['autoplay'] ?? true;
+  bool get autoNext => _data['autoNext'] ?? false;
+  bool get fallback => _data['fallback'] ?? false;
+  bool get muteOnStartup => _data['mute'] ?? false;
+  void set(String key, Object value) {
+    final next = {..._data, key: value};
+    if (_file case final file?) {
+      final temp = File('${file.path}.tmp');
+      temp.writeAsStringSync(jsonEncode(next));
+      temp.renameSync(file.path);
+    }
+    _data = next;
+    notifyListeners();
+  }
+}

@@ -31,6 +31,20 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text("全屏观看").hitTestable(), findsOneWidget);
     await tester.pumpAndSettle();
+    const center = Offset(180, 250);
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(find.text('全屏观看'), findsNothing);
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    await tester.flingFrom(center, const Offset(0, -360), 1100);
+    await tester.pumpAndSettle();
+    expect(find.text('白昼'), findsOneWidget);
+    await tester.flingFrom(center, const Offset(0, 360), 1100);
+    await tester.pumpAndSettle();
+    expect(find.text('海岸慢车'), findsOneWidget);
     Future<void> tap(Finder f) async {
       await tester.tap(f.first);
       await tester.pumpAndSettle();
@@ -51,6 +65,7 @@ void main() {
     await tap(find.byTooltip('搜索'));
     await tap(find.textContaining('来源 ('));
     await tap(find.text('完成'));
+    expect(find.text('搜索来源'), findsNothing);
     await tap(find.byTooltip('返回'));
     await tap(find.text('海岸慢车'));
     await tap(find.byTooltip('返回'));
@@ -58,6 +73,10 @@ void main() {
     expect(find.textContaining('中国电影'), findsNothing);
     await tap(find.text('订阅'));
     await tap(find.text('我的'));
+    await tap(find.text('偏好设置'));
+    expect(find.text('底部导航显示图标'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     await tap(find.text('首页'));
     await tap(find.text('全屏观看'));
     expect(find.byTooltip('横屏'), findsOneWidget);

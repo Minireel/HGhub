@@ -70,9 +70,8 @@ class Hpp {
       _send('cancel', {'requestId': request});
   Future<List<Plugin>> list() async =>
       (await _send('list') as List).cast<Json>().map(Plugin.new).toList();
-  Future<List<Json>> subscriptions() async =>
-      ((await _send('updates.state', {}))['subscriptions'] as List)
-          .cast<Json>();
+  Future<Plugin> importCode(String code, {required bool installOnly}) async =>
+      Plugin(await _send('import', {'code': code, 'installOnly': installOnly}));
   Future<void> subscribe(String token, String location) =>
       _send('subscriptions.save', {'token': token, 'location': location});
   Future<void> unsubscribe(String id) =>
@@ -108,6 +107,69 @@ class Hpp {
     return (report['items'] as List).cast<Json>();
   }
 
+  Future<void> restore(String id) => _send('restore', {'id': id});
+  Future<Json> installUpdate(String id, String request) async =>
+      await _send('updates.install', {
+        'ids': [id],
+        'requestId': request,
+      });
+  Future<void> dismissUpdate(String id) => _send('updates.dismiss', {'id': id});
+  Future<Json> storageUsage() async => await _send('storage.usage');
+  Future<Json> clearCache() async => await _send('cache.clear');
+  Future<List<Json>> selfTest(
+    String id,
+    String request, {
+    String? mediaId,
+    String? channelId,
+    String? url,
+  }) async => (await _send('plugin.selfTest', {
+    'id': id,
+    'requestId': request,
+    'mediaId': ?mediaId,
+    'channelId': ?channelId,
+    'url': ?url,
+  }) as List).cast<Json>();
+  Future<List<Json>> logs(String id) async =>
+      (await _send('logs', {'id': id}) as List).cast<Json>();
+  Future<List<Json>> endpoints(
+    String id,
+    String request, {
+    bool refresh = false,
+  }) async => (await _send('endpoint.list', {
+    'id': id,
+    'requestId': request,
+    'refresh': refresh,
+  }) as List).cast<Json>();
+  Future<List<Json>> probe(String id, String request) async =>
+      (await _send('endpoint.probe', {'id': id, 'requestId': request}) as List)
+          .cast<Json>();
+  Future<Plugin> setEndpoint(String id, String endpoint) async =>
+      Plugin(await _send('endpoint.set', {'id': id, 'endpointId': endpoint}));
+  Future<Json?> profile(String id, String request) async =>
+      await _call(id, 'auth.getProfile', {}, request);
+  Future<void> logout(String id, String request) =>
+      _call(id, 'auth.logout', {}, request);
+  Future<Json> authMethods(String id, String request) async => await _send(
+    'form.actions',
+    {'id': id, 'target': 'auth', 'requestId': request},
+  );
+  Future<List<Json>> actions(String id, String request) async => (await _send(
+    'form.actions',
+    {'id': id, 'target': 'ui', 'requestId': request},
+  ) as List).cast<Json>();
+  Future<Json> submit(
+    String id,
+    String kind,
+    String action,
+    Map<String, String> values,
+    String request,
+  ) async => await _send('form.submit', {
+    'id': id,
+    'target': {'kind': kind, 'id': action},
+    'values': values,
+    'requestId': request,
+  });
+
   Future<void> enable(String id, bool value) =>
       _send('enable', {'id': id, 'enabled': value});
   Future<void> retry(String id) => _send('retry', {'id': id});
@@ -116,7 +178,7 @@ class Hpp {
       await _send('settings.get', {'id': id});
   Future<void> set(String id, String key, Object value) =>
       _send('settings.set', {'id': id, 'key': key, 'value': value});
-  Future<Json> _call(
+  Future<dynamic> _call(
     String id,
     String method,
     Json args,
@@ -127,25 +189,74 @@ class Hpp {
     'args': args,
     'requestId': request,
   });
+  Future<List<Json>> categories(String id, String request) async =>
+      (await _call(id, 'catalog.getCategories', {}, request) as List)
+          .cast<Json>();
+
+  Future<Json> catalogFilters(
+    String id,
+    String category,
+    String request,
+  ) async =>
+      await _call(id, 'catalog.getFilters', {'categoryId': category}, request);
+
+  Future<Json> catalogPage(
+    String id,
+    String category,
+    String request, {
+    String? cursor,
+    String? sort,
+    Map<String, List<String>> filters = const {},
+  }) async => await _call(id, 'catalog.list', {
+    'categoryId': category,
+    'limit': 24,
+    'cursor': ?cursor,
+    'sort': ?sort,
+    if (filters.isNotEmpty) 'filters': filters,
+  }, request);
+
+  Future<Json> recommendations(
+    String id,
+    String method,
+    String request, {
+    String? category,
+    String? cursor,
+  }) async => await _call(id, method, {
+    'limit': 24,
+    'categoryId': ?category,
+    'cursor': ?cursor,
+  }, request);
+
   Future<Json> search(
     String id,
     String query,
     String request, {
     String? cursor,
-  }) => _call(id, 'search.search', {
+  }) async => await _call(id, 'search.search', {
     'query': query,
     'limit': 24,
     'cursor': ?cursor,
   }, request);
-  Future<Json> detail(String id, String media, String request) =>
-      _call(id, 'media.getDetail', {'id': media}, request);
+  Future<Json> comments(
+    String id,
+    String media,
+    String request, {
+    String? episode,
+    String? cursor,
+  }) async => await _call(id, 'comments.list', {
+    'target': {'kind': 'media', 'mediaId': media, 'episodeId': ?episode},
+    'limit': 24,
+    'cursor': ?cursor,
+  }, request);
+  Future<Json> detail(String id, String media, String request) async =>
+      await _call(id, 'media.getDetail', {'id': media}, request);
   Future<Json> episodes(
     String id,
     String media,
     String playlist,
     String cursor,
     String request,
-  ) => _call(id, 'media.listEpisodes', {
+  ) async => await _call(id, 'media.listEpisodes', {
     'mediaId': media,
     'playlistId': playlist,
     'cursor': cursor,
@@ -180,6 +291,37 @@ class Hpp {
     'resolverId': ?resolver,
     'resolverHost': ?host,
   });
+  Future<void> forgetResolver(String site) =>
+      _send('resolver.preferences.set', {'host': site, 'pluginId': null});
+  Future<List<Json>> library() async =>
+      (await _send('library.list', {}) as List).cast<Json>();
+  Future<Json?> entry(String id, String media) async =>
+      await _send('library.get', {'pluginId': id, 'mediaId': media});
+  Future<void> favorite(String id, Json item, bool value) =>
+      _send('library.put', {'pluginId': id, 'item': item, 'favorite': value});
+  Future<void> removeHistory(List<Json> entries) =>
+      _send('library.history.remove', {
+        'items': [
+          for (final e in entries)
+            {'pluginId': e['pluginId'], 'mediaId': e['mediaId']},
+        ],
+      });
+  Future<Json> updateState() async => await _send('updates.state', {});
+  Future<Json> setPolicy(Json policy) async =>
+      await _send('updates.policy.set', policy);
+  Future<Json> startupUpdates() async =>
+      await _send('updates.startup', {'requestId': requestId()});
+  Future<Json> proxy() async => await _send('proxy.get', {});
+  Future<Json> setProxy(String mode, String url) async =>
+      await _send('proxy.set', {'mode': mode, 'url': url});
+  Future<Json> testProxy(String mode, String url, String target) async =>
+      await _send('proxy.test', {'mode': mode, 'url': url, 'target': target});
+  Future<bool> strict() async => await _send('security.get', {});
+  Future<void> setStrict(bool strict) =>
+      _send('security.set', {'strict': strict});
+  Future<Json> resolverPrefs() async =>
+      await _send('resolver.preferences.get', {});
+  Future<void> clearResolvers() => _send('resolver.preferences.clear', {});
   Future<void> remember(String id, Json item) =>
       _send('library.put', {'pluginId': id, 'item': item});
   Future<Json?> progress(EpisodeKey key) async =>
@@ -199,10 +341,11 @@ class Hpp {
 
 class EpisodeKey {
   const EpisodeKey(this.plugin, this.media, this.playlist, this.episode);
-  final String plugin, media, playlist, episode;
+  final String plugin, media, episode;
+  final String? playlist;
   Json get args => {
     'mediaId': media,
-    'playlistId': playlist,
+    'playlistId': ?playlist,
     'episodeId': episode,
   };
   Json get record => {'pluginId': plugin, ...args};

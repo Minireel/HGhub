@@ -28,6 +28,8 @@ fn sha256_hex(bytes: &[u8]) -> String {
 mod distribution;
 #[path = "endpoints.rs"]
 mod endpoints;
+#[path = "maintenance.rs"]
+mod maintenance;
 #[path = "updater.rs"]
 mod updater;
 pub use distribution::{DocumentReader, ImportPreview, ImportReport, PluginOrigin, UpdateCheck};

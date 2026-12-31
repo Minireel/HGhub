@@ -56,6 +56,104 @@ class PlaybackSession {
     }
   }
 
+  final tried = <int>{};
+  Future<bool> switchStream() async {
+    final Json source = media['choices']['source'];
+    tried.add(source['streamIndex']);
+    final options = (source['streams'] as List).cast<Json>();
+    for (final stream in options) {
+      final int index = stream['index'];
+      if (closed || !tried.add(index)) continue;
+      final id = host.requestId();
+      refreshing = id;
+      try {
+        final replacement = await host.prepare(
+          key,
+          id,
+          stream: index,
+          server: stream['serverId'],
+        );
+        if (closed) {
+          await host.release(replacement['sessionId']);
+          return false;
+        }
+        final previous = media;
+        media = replacement;
+        await host.release(previous['sessionId']);
+        return true;
+      } on PluginFailure catch (e) {
+        if (!const {
+          'NETWORK',
+          'TIMEOUT',
+          'UNSUPPORTED',
+          'UPSTREAM_CHANGED',
+        }.contains(e.code)) {
+          rethrow;
+        }
+      } finally {
+        refreshing = null;
+      }
+    }
+    return false;
+  }
+
+  Future<PlaybackSession?> nextEpisode() async {
+    if (key.playlist == null) return null;
+    final playlist = (item['playlists'] as List).cast<Json>().firstWhere(
+      (p) => p['id'] == key.playlist,
+    );
+    final rows = (playlist['episodes'] as List).cast<Json>();
+    final i = rows.indexWhere((e) => e['id'] == key.episode);
+    if (i < 0 || closed) return null;
+    if (i + 1 == rows.length && playlist['next'] != null) {
+      final request = host.requestId();
+      refreshing = request;
+      try {
+        final page = await host.episodes(
+          key.plugin,
+          key.media,
+          key.playlist!,
+          playlist['next'],
+          request,
+        );
+        if (closed) return null;
+        final seen = rows.map((e) => e['id']).toSet();
+        rows.addAll(
+          (page['items'] as List).cast<Json>().where((e) => seen.add(e['id'])),
+        );
+        playlist['next'] = page['next'] == playlist['next']
+            ? null
+            : page['next'];
+      } finally {
+        refreshing = null;
+      }
+    }
+    if (i + 1 >= rows.length || rows[i + 1]['locked'] == true) return null;
+    final episode = rows[i + 1];
+    final next = EpisodeKey(key.plugin, key.media, key.playlist, episode['id']);
+    final prior = await host.progress(next);
+    if (closed) return null;
+    final request = host.requestId();
+    refreshing = request;
+    try {
+      final prepared = await host.prepare(next, request);
+      if (closed) {
+        await host.release(prepared['sessionId']);
+        return null;
+      }
+      return PlaybackSession(
+        host,
+        next,
+        item,
+        prepared,
+        prior,
+        "${item['title']} · ${episode['label'] ?? episode['index']}",
+      );
+    } finally {
+      refreshing = null;
+    }
+  }
+
   Future<void> close() async {
     if (closed) return;
     closed = true;

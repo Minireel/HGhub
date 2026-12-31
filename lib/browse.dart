@@ -80,7 +80,7 @@ class _BrowseState extends State<Browse> {
     super.dispose();
   }
 
-  static const collections = ['继续观看', '我的收藏', '观看历史', '离线缓存'];
+  static const collections = ['继续观看', '我的收藏', '观看历史', '偏好设置'];
   static const genres = ['全部', '剧集', '电影', '纪录片', '动画'];
   static const feeds = ['南风片库', '星河精选', '山海计划'];
   static const marks = [
@@ -211,7 +211,7 @@ class _BrowseState extends State<Browse> {
                                     LucideIcons.play,
                                     LucideIcons.star,
                                     LucideIcons.history,
-                                    LucideIcons.download,
+                                    LucideIcons.slidersHorizontal,
                                   ]
                                 : [
                                     LucideIcons.layoutGrid,
@@ -297,8 +297,6 @@ class _BrowseState extends State<Browse> {
               dark ? '切换浅色' : '切换深色',
               size: 25,
             ),
-            gap,
-            const Icon(LucideIcons.settings, size: 24),
           ],
         ),
         gap,
@@ -334,8 +332,11 @@ class _BrowseState extends State<Browse> {
     ),
   );
   Widget feature(bool mine) => button(
-    AspectRatio(
-      aspectRatio: 3.32,
+    SizedBox(
+      height: ((MediaQuery.sizeOf(context).width - widget.rail) / 3.32).clamp(
+        238.0,
+        380.0,
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 17),
         child: Row(
@@ -370,20 +371,27 @@ class _BrowseState extends State<Browse> {
                           ),
                         ),
                         gap,
-                        label('08:24 / 30:00', 16),
+                        label(
+                          MediaQuery.sizeOf(context).width < 1050
+                              ? '08:24'
+                              : '08:24 / 30:00',
+                          16,
+                        ),
                       ],
                     )
                   else
                     Row(
                       children: [
-                        for (final i in marks.take(4))
+                        for (final i in marks.take(
+                          MediaQuery.sizeOf(context).width < 1050 ? 1 : 4,
+                        ))
                           CircleAvatar(
                             backgroundColor: panel,
                             radius: 18,
                             child: Icon(i, color: foreground, size: 21),
                           ),
                         gap,
-                        label('${enabled.length} 个来源  〉', 17),
+                        Flexible(child: label('${enabled.length} 个来源  〉', 17)),
                       ],
                     ),
                   Container(
@@ -484,7 +492,11 @@ class _BrowseState extends State<Browse> {
           GridView.count(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: 5,
+            crossAxisCount: preferences.columns == 0
+                ? ((MediaQuery.sizeOf(context).width - widget.rail) / 185)
+                      .floor()
+                      .clamp(3, 10)
+                : preferences.columns,
             mainAxisSpacing: 16,
             crossAxisSpacing: 13,
             childAspectRatio: mine ? .72 : .67,
@@ -597,16 +609,26 @@ class _BrowseState extends State<Browse> {
             17,
             color: Colors.grey,
           ),
-          const Spacer(),
-          SizedBox(width: 285, child: field('查找插件')),
+          gap,
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 285),
+                child: field('查找插件'),
+              ),
+            ),
+          ),
         ],
       ),
       const SizedBox(height: 26),
       GridView.count(
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
-        crossAxisCount: 3,
-        childAspectRatio: 1.75,
+        crossAxisCount: ((MediaQuery.sizeOf(context).width - widget.rail) / 290)
+            .floor()
+            .clamp(2, 6),
+        mainAxisExtent: 178,
         mainAxisSpacing: 11,
         crossAxisSpacing: 11,
         children: [
@@ -707,7 +729,14 @@ class _BrowseState extends State<Browse> {
         right: 5,
         bottom: 5,
         child: rounded(
-          ColoredBox(color: panel, child: page == 3 ? plugins() : films()),
+          ColoredBox(
+            color: panel,
+            child: page == 4 && selection == 3
+                ? const SettingsPage()
+                : page == 3
+                ? plugins()
+                : films(),
+          ),
           r: 19,
         ),
       ),
