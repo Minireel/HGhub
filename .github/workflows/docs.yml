@@ -23,11 +23,12 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm docs:build
+          cache-dependency-path: tools/docs/pnpm-lock.yaml
+      - run: pnpm --dir tools/docs install --frozen-lockfile
+      - run: pnpm --dir tools/docs docs:build
         env:
           HGHUB_DOCS_BASE: /HGhub/
-      - run: pnpm docs:test
+      - run: pnpm --dir tools/docs docs:test
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

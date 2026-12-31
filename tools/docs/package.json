@@ -1,0 +1,16 @@
+{
+  "name": "hghub-hpp-docs",
+  "private": true,
+  "version": "0.0.12",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "scripts": {
+    "docs:build": "cd ../.. && node tools/docs/build-docs.mjs",
+    "docs:test": "cd ../.. && node tools/docs/test-docs.mjs",
+    "docs:preview": "cd ../.. && node tools/docs/preview-docs.mjs"
+  },
+  "devDependencies": {
+    "adm-zip": "0.6.1",
+    "markdown-it": "15.0.3"
+  }
+}

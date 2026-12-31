@@ -1,5 +1,7 @@
 # 调试与验收
 
+> 下文记录 `main` 分支的 Tauri 宿主和回归命令。Flutter 分支保留独立 Rust 核心，使用 `cargo test --locked --manifest-path rust/hpp/Cargo.toml --test public_example` 验证公开示例。Flutter 界面当前使用模拟数据，旧版前端验收结果不适用于该预览。
+
 在插件“设置与日志”读取日志，先确认初始化，再调用具体方法。记录 requestId、错误码、字段路径，避免凭据。当前没有完整内置自检、日志文件导出；日志可选中复制。
 
 | 症状 | 检查 |

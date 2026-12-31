@@ -1,9 +1,10 @@
 # 本地构建与 Pages 部署
 
 ```powershell
-pnpm docs:build
-pnpm docs:test
-pnpm docs:preview
+pnpm --dir tools/docs install --frozen-lockfile
+pnpm --dir tools/docs docs:build
+pnpm --dir tools/docs docs:test
+pnpm --dir tools/docs docs:preview
 ```
 
 默认地址 http://127.0.0.1:4174/HGhub/，产物 dist-docs/，基础路径 /HGhub/。自定义域名可设 HGHUB_DOCS_BASE=/ 后构建。

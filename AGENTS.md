@@ -76,12 +76,14 @@ model_path = config["model_path"]
 
 ### 7.1 仓库定位与两条维护路线
 
-HGhub 同时维护 **HPP 插件协议文档及其宿主实现**，以及 **播放器交互、UI/UX 和 Tauri 多平台适配**。两条路线可以独立推进，但共享插件调用与媒体播放边界。
+本分支在根目录开发 Flutter 客户端。HPP 核心位于 `rust/hpp/`，尚未接入 Flutter。协议和公开状态中标明 `main` 的历史验收仅适用于原客户端。
+
+HGhub 同时维护 **HPP 插件协议文档及其宿主实现**，以及 **播放器交互、UI/UX 和 Flutter 多平台适配**。两条路线可以独立推进，但共享插件调用与媒体播放边界。
 
 - **协议路线：**维护插件文件、数据模型、宿主 API、能力发现、运行时、网络/存储、媒体传输及兼容规则。协议、类型、实际实现、示例和公开开发资料必须一致。
 - **播放器路线：**维护播放响应、连播、控件、手势、布局、可访问性及 Windows / macOS / Linux / Android / iOS 适配。保留用户认可的交互，以实际运行结果判断体验。
 - 宿主拥有界面，插件提供数据与来源解析。不得把具体站点的域名、接口、密钥或解析逻辑放进通用宿主；第三方插件代码的维护与发布是独立任务。
-- **是否涉及插件，以行为和契约判断，不以目录或修改语言判断。**前端改动也可能改变插件调用；Rust/Tauri 改动也可能只影响窗口。无需改第三方 `.js` 文件，不代表无需阅读协议。
+- **是否涉及插件，以行为和契约判断，不以目录或修改语言判断。**前端改动也可能改变插件调用；Rust/平台 改动也可能只影响窗口。无需改第三方 `.js` 文件，不代表无需阅读协议。
 
 ### 7.2 修改前先判断是否触及插件边界
 
@@ -113,28 +115,28 @@ HGhub 同时维护 **HPP 插件协议文档及其宿主实现**，以及 **播�
 
 | 主题 | 必读协议 | 主要实现 / 配套资料 |
 | --- | --- | --- |
-| 文件、导入、分发、更新 | [01-plugin-file.md](docs/plugin-protocol/01-plugin-file.md) | `src-tauri/crates/hpp/src/` 下的 `distribution.rs`、`manager.rs`、`updater.rs`；[分发指南](docs/developers/distribution.md) |
+| 文件、导入、分发、更新 | [01-plugin-file.md](docs/plugin-protocol/01-plugin-file.md) | `rust/hpp/src/` 下的 `distribution.rs`、`manager.rs`、`updater.rs`；[分发指南](docs/developers/distribution.md) |
 | 运行时、调用、生命周期、错误 | [02-runtime.md](docs/plugin-protocol/02-runtime.md) | 同目录 `runtime.rs`、`prelude.js`、`wire.rs`、`error.rs` |
 | 隔离、网络、隐私与配额 | [03-host-rules.md](docs/plugin-protocol/03-host-rules.md) | 同目录 `network.rs`、`network_policy.rs`、`runtime.rs`、`store.rs` |
 | 宿主 API、环境、加密等 | [04-host-api.md](docs/plugin-protocol/04-host-api.md) | 同目录 `native.rs`、`prelude.js`；[API 指南](docs/developers/host-api.md) |
-| 内容、分集、流和字幕的数据模型 | [05-content-model.md](docs/plugin-protocol/05-content-model.md) | 同目录 `model.rs`、`content.rs`；`src/plugins/protocol.ts` |
-| 内容能力、认证、互动、换源、预加载 | [06-capabilities.md](docs/plugin-protocol/06-capabilities.md) | 同目录 `manager.rs`；`src/plugins/` 的能力消费者 |
+| 内容、分集、流和字幕的数据模型 | [05-content-model.md](docs/plugin-protocol/05-content-model.md) | 同目录 `model.rs`、`content.rs`；`tools/plugin-dev/protocol.ts` |
+| 内容能力、认证、互动、换源、预加载 | [06-capabilities.md](docs/plugin-protocol/06-capabilities.md) | 同目录 `manager.rs`；`lib/` 中待接入的能力消费者 |
 | 版本、兼容、requires、可选能力 | [07-ecosystem.md](docs/plugin-protocol/07-ecosystem.md) | 同目录 `manager.rs`、`prelude.js`；公开支持状态 |
-| 宿主页面与能力映射 | [08-frontend.md](docs/plugin-protocol/08-frontend.md) | `src/plugins/`、`src/components/`、`src/pages/` |
-| 播放、资源归属、代理、刷新、后台 | [09-media-transport.md](docs/plugin-protocol/09-media-transport.md) | `src-tauri/crates/hpp/src/media.rs`、`media/`；`src/plugins/ContentPlayer.tsx`、播放器组件 |
-| 插件开发与验证 | [快速开始](docs/developers/quickstart.md)、[测试指南](docs/developers/testing.md) | `src/plugins/mockHost.ts`、`examples/plugin-hello.js`、`src-tauri/crates/hpp/tests/` |
-| Pages 与 Agent 开发资料 | [部署说明](docs/developers/deployment.md)、[Agent 指南](docs/developers/agent.md) | `tools/plugin-dev/`、`scripts/build-docs.mjs`、`scripts/test-docs.mjs`、`.github/workflows/docs.yml` |
+| 宿主页面与能力映射 | [08-frontend.md](docs/plugin-protocol/08-frontend.md) | `lib/`（预览阶段使用模拟数据） |
+| 播放、资源归属、代理、刷新、后台 | [09-media-transport.md](docs/plugin-protocol/09-media-transport.md) | `rust/hpp/src/media.rs`、`media/`；`lib/player.dart`、播放器组件 |
+| 插件开发与验证 | [快速开始](docs/developers/quickstart.md)、[测试指南](docs/developers/testing.md) | `tools/plugin-dev/mockHost.ts`、`examples/plugin-hello.js`、`rust/hpp/tests/` |
+| Pages 与 Agent 开发资料 | [部署说明](docs/developers/deployment.md)、[Agent 指南](docs/developers/agent.md) | `tools/plugin-dev/`、`tools/docs/build-docs.mjs`、`tools/docs/test-docs.mjs`、`.github/workflows/docs.yml` |
 
 ### 7.4 协议、实现与公开资料必须同步
 
 **同步是同一任务的完成条件，不是可留到后续的可选收尾。**每次涉及插件边界的改动都必须检查下列影响；只修改实际受影响的资料，不为凑更新而扩写。
 
-1. **契约发生变化：**同步修改 `docs/plugin-protocol/` 对应章节、`src/plugins/protocol.ts`、原生/JS 桥及相关校验；按需更新假宿主、示例和契约测试。按 07 章处理兼容与版本，不擅自把必需 API 改成可选，不提前声明尚未实现的能力。
+1. **契约发生变化：**同步修改 `docs/plugin-protocol/` 对应章节、`tools/plugin-dev/protocol.ts`、原生/JS 桥及相关校验；按需更新假宿主、示例和契约测试。按 07 章处理兼容与版本，不擅自把必需 API 改成可选，不提前声明尚未实现的能力。
 2. **实现补齐或行为修复：**即使协议签名未变，也必须核对 `docs/plugin-protocol/IMPLEMENTATION.md` 与 `docs/developers/status.md`，删除已过时的缺口描述，准确记录支持范围和验证边界。只有实际状态变化时才改状态说明；符合既有文档的内部修复不必改写协议。
 3. **插件作者的使用方式变化：**同步更新 `docs/developers/` 对应教程、API、测试或分发说明；涉及 Agent 指引时同步 `tools/plugin-dev/SKILL.md`。参数限制、错误行为、取消/预加载要求等不得仅存在于源码、TODO 或聊天记录。
 4. **同批交付：**实现与所需文档必须在同一提交，或同一明确关联、一起交付的提交组中完成。不得在代码已发布后把必要文档更新留作 TODO。本地 `docs/todo.md`、`docs/handoff.md`（如存在）只记录进度，不能替代公开文档。
-5. **单一来源：**Pages、下载的类型定义与 Agent ZIP 由 `scripts/build-docs.mjs` 从公开源文件生成。修改源文件后重建；不得手改 `dist-docs/`、ZIP 内文件或另存一套协议副本。保持公开文件白名单，不打包 `local-plugins/`、私有站点代码、凭据或测试数据。
-6. **验证与表述：**涉及公开文档、下载类型、示例、技能包或站点构建逻辑时，运行 `pnpm docs:build` 和 `pnpm docs:test`，修复链接、锚点、包内容等错误。算法/运行时使用相应真实宿主验证；跨端编译通过只能写编译通过，不能写成设备或体验验收通过。
+5. **单一来源：**Pages、下载的类型定义与 Agent ZIP 由 `tools/docs/build-docs.mjs` 从公开源文件生成。修改源文件后重建；不得手改 `dist-docs/`、ZIP 内文件或另存一套协议副本。保持公开文件白名单，不打包 `local-plugins/`、私有站点代码、凭据或测试数据。
+6. **验证与表述：**涉及公开文档、下载类型、示例、技能包或站点构建逻辑时，在 `tools/docs/` 运行 `pnpm docs:build` 和 `pnpm docs:test`，修复链接、锚点、包内容等错误。算法/运行时使用相应真实宿主验证；跨端编译通过只能写编译通过，不能写成设备或体验验收通过。
 
 ### 7.5 Pages 发布的严格完成条件
 
