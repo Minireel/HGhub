@@ -106,3 +106,16 @@ install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release
   COMPONENT Runtime)
+
+# Build the in-process HPP host with the vendored QuickJS patch.
+set(HPP_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../packages/hpp_flutter/rust")
+set(HPP_PROFILE "$<IF:$<CONFIG:Debug>,debug,release>")
+add_custom_target(hpp_host
+  COMMAND cargo build --locked $<$<NOT:$<CONFIG:Debug>>:--release>
+          --target-dir "${HPP_ROOT}/target"
+  WORKING_DIRECTORY "${HPP_ROOT}"
+  COMMAND_EXPAND_LISTS
+  VERBATIM)
+add_dependencies(${BINARY_NAME} hpp_host)
+install(FILES "${HPP_ROOT}/target/${HPP_PROFILE}/hpp_flutter.dll"
+        DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)

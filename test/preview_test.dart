@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hghub/main.dart' as preview;
 
@@ -30,8 +31,20 @@ void main() {
           expect(tester.takeException(), isNull);
         }
 
+        final surface = tester.state(find.byType(preview.Player));
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pump();
+        expect(find.byTooltip('播放'), findsOneWidget);
         await press(find.text('看更多'));
+        expect(tester.state(find.byType(preview.Player)), same(surface));
+        await tester.sendKeyEvent(LogicalKeyboardKey.f11);
+        await tester.pump();
+        expect(find.byTooltip('返回'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
         await press(find.byTooltip('返回'));
+        expect(tester.state(find.byType(preview.Player)), same(surface));
+        expect(find.byTooltip('播放'), findsOneWidget);
         await tester.tap(find.byTooltip('搜索'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 210));
@@ -48,6 +61,10 @@ void main() {
         await press(find.text('海岸慢车'));
         await press(find.byTooltip('返回'));
         await press(find.byTooltip('首页'));
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pump();
+        expect(find.byTooltip('播放'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
       }
     },
   );

@@ -20,6 +20,8 @@ Android 使用 `flutter run -d <设备编号>`。当前预览使用独立包名�
 | --- | --- |
 | `lib/main.dart`、`lib/startup.dart` | 应用入口、Windows 窗口和双端启动动画 |
 | `lib/browse.dart`、`lib/player.dart` | Windows 浏览与播放预览 |
+| `lib/features/hpp/`、`lib/playback/` | Windows 插件中心、搜索、详情、播放器与媒体会话 |
+| `packages/hpp_flutter/` | Dart 接口、生成的绑定和 Rust 桥 |
 | `lib/mobile.dart`、`lib/mobile_player.dart` | Android 导航、页面和播放预览 |
 | `assets/`、`branding/` | 运行时素材、图标源文件 |
 | `android/`、`windows/` | 平台工程 |
@@ -29,7 +31,16 @@ Android 使用 `flutter run -d <设备编号>`。当前预览使用独立包名�
 
 ## 独立验证 HPP
 
-Flutter 预览使用本地模拟数据。核心可在仓库根目录独立验证，无需启动客户端。
+Windows 使用 Rust MSVC 工具链。首次执行 `flutter build windows --release` 后，可从仓库根目录运行进程内桥接测试。测试使用临时数据目录，覆盖示例导入、启停、搜索、详情、错误、刷新、释放、持久化和取消。传入一个支持 Range 的 HTTPS MP4 地址作为脚本参数，可额外检查前 128 字节的 206 响应。
+
+```powershell
+Push-Location packages/hpp_flutter
+dart pub get
+dart run tool/smoke.dart
+Pop-Location
+```
+
+核心可在仓库根目录独立验证，无需启动客户端。
 
 ```powershell
 cargo test --locked --manifest-path rust/hpp/Cargo.toml --test public_example

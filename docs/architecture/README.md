@@ -2,7 +2,7 @@
 
 [运行与测试](../DEVELOPMENT.md) · [HPP 插件设计](hpp-flutter.md) · [播放器选型与验收](player.md)
 
-本设计面向 Windows、Android、macOS、iOS 和 Linux。当前分支只有 Windows、Android 的交互预览和可独立运行的 Rust 核心。下文描述接入方案，实际进度见[项目首页](../../README.md)。
+当前开发范围为 Windows 和 Android，优先验证 Windows 体验。Windows 已通过进程内 Rust 宿主接通插件中心、单来源搜索、详情选集、播放和续播。Android 为交互预览。下文包含后续接入方案，实际进度见[项目首页](../../README.md)。
 
 ## 一次播放经过哪些模块
 
@@ -36,13 +36,13 @@ pubspec.yaml                 应用依赖、版本、素材声明
 lib/
   main.dart                  启动与依赖组装
   app/                       规划 · 主题、启动、导航、桌面与移动外壳
-  features/                  规划 · home、browse、plugins、profile、player
-  playback/                  规划 · 播放控制器、媒体会话交接、播放器适配
+  features/hpp/              Windows 插件中心、搜索与详情选集
+  playback/                  Windows 本地样片和 HPP 会话播放控制
   widgets/                   规划 · 跨页面复用的视觉组件
-packages/hpp_flutter/        规划 · 本地 Flutter 插件
+packages/hpp_flutter/        本地 Dart 包和 Rust 动态库
   lib/                       Dart 公共接口，生成绑定留在 src/ 下
   rust/                      桥接 crate，按路径依赖 rust/hpp
-  test/                      桥接与序列化测试
+  tool/smoke.dart            进程内桥接测试
 rust/
   hpp/                       独立的 hghub-hpp crate 和核心测试
   vendor/                    本地 QuickJS 补丁
@@ -75,4 +75,4 @@ docs/architecture/           Flutter 内部设计
 2. **打通桥接**。用公开示例完成导入、启用、列表、搜索、详情、结构化错误和取消。重启后检查插件及设置仍在。
 3. **接通一次真实播放**。使用示例配置的 HTTPS MP4，经过 Rust 会话播放、拖动、保存进度、返回和续播。随后加入 HLS、换集、刷新和退出竞态测试。
 4. **替换预览数据**。按能力接入首页、分类与搜索、插件管理和片库。把现有双端导航测试保留下来。
-5. **逐端验收**。补齐 macOS、iOS、Linux 工程，按[同一组用例](player.md)记录每端可用能力。仅通过编译的平台继续标记为待验证。
+5. **双端验收**。按[同一组用例](player.md)记录 Windows 和 Android 的可用能力。仅通过编译的平台继续标记为待验证。

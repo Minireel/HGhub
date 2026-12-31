@@ -1,0 +1,18 @@
+[package]
+name = "hpp_flutter"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+flutter_rust_bridge = "=2.13.0"
+hghub-hpp = { path = "../../../rust/hpp" }
+serde_json = "1"
+
+[patch.crates-io]
+rquickjs-sys = { path = "../../../rust/vendor/rquickjs-sys" }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }

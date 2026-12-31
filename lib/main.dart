@@ -1,4 +1,4 @@
-import 'dart:io' show Platform;
+import 'dart:io' show File, Platform;
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble, PathMetric;
 
@@ -10,6 +10,12 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'package:hpp_flutter/hpp_flutter.dart';
+
+import 'features/hpp/workspace.dart';
+import 'playback/session.dart';
+import 'playback/local_playback.dart';
 part 'startup.dart';
 part 'browse.dart';
 part 'player.dart';
@@ -27,15 +33,36 @@ const nav = [
 ];
 const titles = ['海岸慢车', '海岸灯塔', '海风列车', '雨中的车站', '深海归航', '落日海岸'];
 const sources = ['云帆', '月光', '森林放映室', '星河', '山海', '海盐剧场', '青空', '日落', '浮光'];
-Future<void> main() async {
+Future<void> main(List<String> arguments) async {
+  File? sample;
+  if (Platform.isWindows &&
+      arguments.length == 2 &&
+      arguments.first == '--sample') {
+    sample = File(arguments.last).absolute;
+  }
   WidgetsFlutterBinding.ensureInitialized();
   final theme = window.invokeMethod<bool>('readDark');
   final signature = await Signature.load();
-  runApp(HubApp(dark: (await theme)!, signature: signature));
+  runApp(
+    HubApp(
+      dark: (await theme)!,
+      signature: signature,
+      sample: sample,
+      openHost: Platform.isWindows ? openWindowsHost : null,
+    ),
+  );
 }
 
 class HubApp extends StatefulWidget {
-  const HubApp({super.key, required this.dark, required this.signature});
+  const HubApp({
+    super.key,
+    required this.dark,
+    required this.signature,
+    this.sample,
+    this.openHost,
+  });
+  final File? sample;
+  final Future<Hpp> Function()? openHost;
   final bool dark;
   final Signature signature;
   @override
@@ -62,7 +89,11 @@ class _HubAppState extends State<HubApp> {
       signature: widget.signature,
       child: Platform.isAndroid
           ? MobilePreview(toggle: toggle)
-          : Preview(toggle: toggle),
+          : Preview(
+              toggle: toggle,
+              sample: widget.sample,
+              openHost: widget.openHost,
+            ),
     ),
   );
 }
@@ -113,7 +144,9 @@ Widget icon(
 );
 
 class Preview extends StatefulWidget {
-  const Preview({super.key, required this.toggle});
+  const Preview({super.key, required this.toggle, this.sample, this.openHost});
+  final File? sample;
+  final Future<Hpp> Function()? openHost;
   final VoidCallback toggle;
   @override
   State<Preview> createState() => _PreviewState();
@@ -126,6 +159,31 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
   );
   int page = 0, last = 2;
   int? movie;
+  PlaybackSession? session;
+  Hpp? host;
+  String? hostError;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openHost != null) startHost();
+  }
+
+  Future<void> startHost() async {
+    setState(() => hostError = null);
+    try {
+      final ready = await widget.openHost!();
+      if (!mounted) {
+        ready.dispose();
+        return;
+      }
+      setState(() => host = ready);
+    } catch (e) {
+      if (mounted) setState(() => hostError = e.toString());
+    }
+  }
+
+  void watch(PlaybackSession value) => setState(() => session = value);
   bool full = false;
   @override
   void dispose() {
@@ -155,8 +213,11 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
   void back() {
     if (full) {
       fullscreen();
-    } else if (movie != null) {
-      setState(() => movie = null);
+    } else if (movie != null || session != null) {
+      setState(() {
+        movie = null;
+        session = null;
+      });
     } else {
       go(0);
     }
@@ -175,11 +236,11 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): back,
         const SingleActivator(LogicalKeyboardKey.f11): () {
-          if (page == 0 || movie != null) fullscreen();
+          if (page == 0 || movie != null || session != null) fullscreen();
         },
       },
       child: Focus(
-        autofocus: true,
+        skipTraversal: true,
         child: Material(
           type: MaterialType.transparency,
           child: Stack(
@@ -196,7 +257,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                           expand.value,
                         );
                         final rail = (w * .213).clamp(238.0, 303.0);
-                        final player = movie != null;
+                        final player = movie != null || session != null;
                         final fg = player
                             ? white
                             : Color.lerp(white, dark ? white : ink, t)!;
@@ -211,33 +272,57 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                                     : const Color(0x99f7f2ed),
                               ),
                               if (t > 0) ...[
-                                Browse(
-                                  key: ValueKey(last),
-                                  page: last,
-                                  toggle: widget.toggle,
-                                  onPlay: play,
-                                  rail: rail,
-                                ),
+                                if (widget.openHost != null &&
+                                    (last == 2 || last == 3))
+                                  if (host == null)
+                                    Center(
+                                      child: hostError == null
+                                          ? const CircularProgressIndicator()
+                                          : TextButton(
+                                              onPressed: startHost,
+                                              child: Text('$hostError · 重试'),
+                                            ),
+                                    )
+                                  else
+                                    HppWorkspace(
+                                      key: ValueKey(last),
+                                      host: host!,
+                                      rail: rail,
+                                      search: last == 2,
+                                      toggle: widget.toggle,
+                                      play: watch,
+                                      manage: () => go(3),
+                                    )
+                                else
+                                  Browse(
+                                    key: ValueKey(last),
+                                    page: last,
+                                    toggle: widget.toggle,
+                                    onPlay: play,
+                                    rail: rail,
+                                  ),
                               ],
-                              if (t < 1 && !player)
+                              if (player || t < 1)
                                 IgnorePointer(
-                                  ignoring: page != 0,
+                                  ignoring: !player && page != 0,
                                   child: Opacity(
-                                    opacity: 1 - t,
+                                    opacity: player ? 1 : 1 - t,
                                     child: Player(
-                                      index: 0,
+                                      session: session,
+                                      key: ValueKey((
+                                        session,
+                                        movie ?? 0,
+                                        player && page != 0,
+                                      )),
+                                      index: movie ?? 0,
+                                      sample: player && page != 0
+                                          ? null
+                                          : widget.sample,
                                       full: full,
                                       onFull: fullscreen,
-                                      more: () => play(0),
+                                      more: player ? null : () => play(0),
                                     ),
                                   ),
-                                ),
-                              if (player)
-                                Player(
-                                  key: ValueKey(movie),
-                                  index: movie!,
-                                  full: full,
-                                  onFull: fullscreen,
                                 ),
                               if (!full) ...[
                                 Positioned(

@@ -57,7 +57,13 @@ class _StartupState extends State<Startup> with SingleTickerProviderStateMixin {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (Platform.isWindows) await window.invokeMethod<void>('waitForWindow');
-      if (mounted) controller.forward();
+      if (!mounted) return;
+      await controller.forward();
+      if (Platform.isWindows) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) FocusScope.of(context).nextFocus();
+        });
+      }
     });
   }
 

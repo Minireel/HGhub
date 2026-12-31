@@ -9,11 +9,24 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  media_kit:
+    git:
+      url: https://github.com/Predidit/media-kit.git
+      ref: 733f5d6b87fdec8773bd13b89225cbd54df2ccc3
+      path: media_kit
+  media_kit_video:
+    git:
+      url: https://github.com/Predidit/media-kit.git
+      ref: 733f5d6b87fdec8773bd13b89225cbd54df2ccc3
+      path: media_kit_video
+  hpp_flutter:
+    path: packages/hpp_flutter
+  file_selector: ^1.0.3
   flutter_svg: ^2.6.0
   lucide_icons_flutter: ^4.0.5
   path_drawing: ^1.0.1
   prism_ui: 0.1.1
-  xml: ^7.1.0
+  xml: ^6.6.1
 
 dev_dependencies:
   flutter_test:

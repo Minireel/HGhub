@@ -48,6 +48,7 @@ app.*.map.json
 .widget_preview/
 
 /rust/hpp/target/
+/packages/hpp_flutter/rust/target/
 /tools/docs/node_modules/
 .pnpm-store/
 /design-reference/

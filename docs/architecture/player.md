@@ -19,7 +19,7 @@
 
 该提交的 [Native Assets 说明](https://github.com/Predidit/media-kit/blob/733f5d6b87fdec8773bd13b89225cbd54df2ccc3/media_kit/doc/native_assets.md)要求使用同一修订，移除 `media_kit_libs_*`。构建钩子按目标下载并校验原生制品。切换到上游发布版时按对应版本说明整体调整依赖。
 
-[原生制品清单](https://github.com/Predidit/media-kit/blob/733f5d6b87fdec8773bd13b89225cbd54df2ccc3/media_kit/hook/native_bundles.json)只说明有对应构建。以下各端均待 HGhub 实测。
+[原生制品清单](https://github.com/Predidit/media-kit/blob/733f5d6b87fdec8773bd13b89225cbd54df2ccc3/media_kit/hook/native_bundles.json)只说明有对应构建。本轮仅开发 Windows 和 Android。其余平台保留为设计参考。
 
 | 平台 | 首轮目标 | 重点检查 |
 | --- | --- | --- |
@@ -28,6 +28,22 @@
 | macOS | Apple Silicon 与 Intel | 原生框架嵌入、签名、沙盒网络和窗口切换 |
 | iOS | ARM64 真机 | 框架签名、本地会话访问、音频中断和恢复 |
 | Linux | x64，后续验证 ARM64 | 在未预装 mpv 的干净环境检查动态库依赖、纹理输出和硬解 |
+
+### Windows 本地样片验证（2026-12-31）
+
+Windows 11 x64（26100），Release，基于 `7245dde`，使用上面的固定依赖。通过 [--sample](../../README.md#windows) 启动，未接入 HPP。完整目录从 40,645,154 字节增至 80,895,625 字节，增加 38.39 MiB。
+
+- 本地无声测试图样包含 H.264 MP4（960×540，24 fps）及 HEVC、AV1 MKV（480×270，12 fps）。三种格式均有画面，暂停拖动及回退后可核对帧内时间码。两种 MKV 均显示内嵌 SRT。验证了首页进出「看更多」保留暂停与进度，以及 F11 和 Esc 切换。
+- 当前样片使用软件解码和软件渲染，输出上限为 1920×1080。该版本 D3D11 路径下，暂停拖动到 14 秒、进入「看更多」再返回、回退 5 秒，曾出现进度 9 秒但画面仍为 14 秒。软件路径复测一致。恢复 GPU 路径前应复测此序列。
+- 音画同步、首帧耗时、硬解、上游版对比和 Android 设备播放仍待验证。
+
+### Windows HPP 实窗验证（2026-12-31）
+
+同机 x64 Release，基于 `7245dde` 的工作区，含 Rust 宿主的发布目录为 92.89 MiB。使用隔离数据目录，未随应用分发社区插件。
+
+- 社区来源返回 HLS，经过 Rust 本地代理在窗口内出画。跳转至 22:25 并暂停，返回后保留搜索结果，进度记录为 1345.689 秒。再次选中同一集，从 22:25 继续播放。
+- 第二次返回后进度为 1403.731 秒。退出并重启客户端，重新搜索同一作品并选集，画面已播放到 23:25。
+- 此次覆盖单个 HLS 来源。向插件声明的格式仍为 `progressive`，尚未验证多级清单、加密分片与断网恢复。
 
 发布前逐端核对实际分发的 libmpv、FFmpeg 及其依赖的构建选项、许可证与随包声明。Dart 包许可证无法单独说明原生制品的分发条件。
 
