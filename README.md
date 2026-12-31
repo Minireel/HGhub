@@ -2,6 +2,8 @@
 
 `hghub-flutter` 分支的 Windows 和 Android 客户端预览。仓库根目录就是 Flutter 工程，在这里执行 `flutter pub get`。Tauri 版本保留在 `main` 分支。
 
+[客户端架构](docs/architecture/README.md) · [HPP 接入](docs/architecture/hpp-flutter.md) · [播放器选型](docs/architecture/player.md)
+
 [开发指南](docs/DEVELOPMENT.md) · [HPP 协议](docs/plugin-protocol/README.md) · [项目声明](docs/PROJECT_POLICY.md) · [非商业许可证](LICENSE)
 
 ## Windows

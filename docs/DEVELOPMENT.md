@@ -1,6 +1,6 @@
 # Flutter 客户端开发指南
 
-[返回项目首页](../README.md)
+[返回项目首页](../README.md) · [客户端架构与开工顺序](architecture/README.md)
 
 ## 开始开发
 
