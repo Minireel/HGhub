@@ -1,0 +1,64 @@
+name: Flutter Apple verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [hghub-flutter]
+    paths:
+      - '.github/workflows/flutter-apple.yml'
+      - 'lib/**'
+      - 'ios/**'
+      - 'macos/**'
+      - 'packages/hpp_flutter/**'
+      - 'rust/**'
+      - 'pubspec.*'
+      - 'tools/apple/**'
+permissions:
+  contents: read
+jobs:
+  apple:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [macos, ios]
+    runs-on: macos-15
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'ios' && 'aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios' || 'aarch64-apple-darwin,x86_64-apple-darwin' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/hpp_flutter/rust
+          shared-key: apple
+      - run: flutter pub get --enforce-lockfile
+      - name: Build and inspect release
+        run: |
+          if [[ "${{ matrix.platform }}" == ios ]]; then
+            flutter build ios --release --no-codesign --no-pub
+            app=build/ios/iphoneos/Runner.app
+            frameworks="$app/Frameworks"
+            archs=arm64
+          else
+            flutter build macos --release --no-pub
+            app=build/macos/Build/Products/Release/HGhub.app
+            frameworks="$app/Contents/Frameworks"
+            archs="arm64 x86_64"
+          fi
+          for binary in "$frameworks/hpp_flutter.framework/hpp_flutter" "$frameworks/Mpv.framework/Mpv"; do
+            file "$binary"
+            lipo "$binary" -verify_arch $archs
+            otool -L "$binary"
+          done
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/HGhub.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HGhub-${{ matrix.platform }}-verification
+          path: ${{ runner.temp }}/HGhub.zip
+          retention-days: 5
+      - name: Run bundled host and player
+        run: bash tools/apple/smoke.sh ${{ matrix.platform }}

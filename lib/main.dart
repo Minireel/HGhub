@@ -315,8 +315,9 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
     super.initState();
     if (Platform.isMacOS || Platform.isLinux) {
       window.setMethodCallHandler((call) async {
-        if (call.method == 'fullscreenChanged')
+        if (call.method == 'fullscreenChanged') {
           setState(() => full = call.arguments as bool);
+        }
       });
     }
     if (widget.openHost != null) {
