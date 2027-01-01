@@ -4,7 +4,7 @@
 
 <h1 align="center">HGhub · Flutter</h1>
 
-<p align="center">一个播放器，逛遍你的片源，记住每一集看到哪儿。</p>
+![HGhub Launch](branding/HGhub-Launch-Shotcraft.gif)
 
 <p align="center">
   <a href="#开始使用">开始使用</a> ·
@@ -102,7 +102,7 @@ Core 与客户端分别维护版本号。插件兼容性以 `hg.env.protocol` �
 
 ## 文档
 
-**[打开在线文档站（Tauri 2 主线） →](https://minireel.github.io/HGhub/)**
+**[打开在线文档站 →](https://minireel.github.io/HGhub/)**
 
 | 我想…… | 从这里开始 |
 | --- | --- |
@@ -111,7 +111,6 @@ Core 与客户端分别维护版本号。插件兼容性以 `hg.env.protocol` �
 | 让 Agent 协助开发插件 | [Agent 开发指南](docs/developers/agent.md) |
 | 修改客户端或自行构建 | [客户端开发指南](docs/DEVELOPMENT.md) |
 | 查看插件支持范围 | [支持状态](docs/developers/status.md) |
-| 了解 Flutter 客户端与播放器 | [架构](docs/architecture/README.md) · [HPP 接入](docs/architecture/hpp-flutter.md) · [播放器选型](docs/architecture/player.md) |
 
 ## 参与、交流、贡献
 
