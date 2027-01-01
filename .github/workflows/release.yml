@@ -1,0 +1,205 @@
+name: Flutter release
+
+on:
+  push:
+    tags:
+      - 'flutter-[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-release-${{ github.ref }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.tag.outputs.name }}
+    steps:
+      - id: tag
+        shell: bash
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^flutter-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Expected flutter-x.x.x"
+            exit 1
+          fi
+          echo "name=${GITHUB_REF_NAME#flutter-}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-2022
+            targets: x86_64-pc-windows-msvc
+          - platform: macos
+            runner: macos-15
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - platform: ios
+            runner: macos-15
+            targets: aarch64-apple-ios
+          - platform: android
+            runner: ubuntu-24.04
+            targets: armv7-linux-androideabi,aarch64-linux-android,x86_64-linux-android
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.name }}
+      PREFIX: HGhub_${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK and QuickJS build dependencies
+        if: matrix.platform == 'android'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          cache: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/hpp_flutter/rust
+          shared-key: flutter-release-${{ matrix.platform }}
+      - name: Set native and Dart versions from the release tag
+        shell: bash
+        run: |
+          mkdir artifacts
+          version="$RELEASE_VERSION+$GITHUB_RUN_NUMBER"
+          sed -i.bak "s/^version: .*/version: $version/" pubspec.yaml
+          grep -Fx "version: $version" pubspec.yaml
+          flutter pub get --enforce-lockfile
+
+      - name: Windows x64 setup and portable ZIP
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          flutter build windows --release --no-pub
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $bundle = 'build\windows\x64\runner\Release'
+          foreach ($name in 'hghub.exe','hpp_flutter.dll','libmpv-2.dll','flutter_windows.dll','data\app.so') {
+            if (!(Test-Path -LiteralPath "$bundle\$name")) { throw "Missing $name" }
+          }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory |
+            Sort-Object { [version]$_.Parent.Parent.Name } -Descending | Select-Object -First 1
+          if (!$crt) { throw "Missing Visual C++ x64 redistributable" }
+          Copy-Item "$($crt.FullName)\*.dll" -Destination $bundle
+          Compress-Archive -Path "$bundle\*" -DestinationPath "artifacts\${env:PREFIX}_windows-x64-portable.zip"
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path -LiteralPath $compiler)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          & $compiler windows\installer.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: macOS universal ZIP
+        if: matrix.platform == 'macos'
+        run: |
+          flutter build macos --release --no-pub
+          app=build/macos/Build/Products/Release/HGhub.app
+          frameworks="$app/Contents/Frameworks"
+          for binary in "$app/Contents/MacOS/HGhub" "$frameworks/App.framework/App" "$frameworks/hpp_flutter.framework/hpp_flutter" "$frameworks/Mpv.framework/Mpv"; do
+            lipo "$binary" -verify_arch arm64 x86_64
+          done
+          ditto -c -k --keepParent "$app" "artifacts/${PREFIX}_macos-universal.zip"
+
+      - name: iOS unsigned ARM64 IPA
+        if: matrix.platform == 'ios'
+        run: |
+          flutter build ios --release --no-codesign --no-pub
+          app=build/ios/iphoneos/Runner.app
+          for binary in "$app/Runner" "$app/Frameworks/hpp_flutter.framework/hpp_flutter" "$app/Frameworks/Mpv.framework/Mpv"; do
+            lipo "$binary" -verify_arch arm64
+          done
+          mkdir "$RUNNER_TEMP/Payload"
+          ditto "$app" "$RUNNER_TEMP/Payload/Runner.app"
+          ditto -c -k --keepParent --norsrc "$RUNNER_TEMP/Payload" "artifacts/${PREFIX}_ios-arm64-unsigned.ipa"
+
+      - name: Build Android APKs
+        if: matrix.platform == 'android'
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64,android-x64 --no-pub
+      - name: Sign and verify each Android ABI
+        if: matrix.platform == 'android'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${KEYSTORE_BASE64:?Missing ANDROID_KEY_BASE64}" "${KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${STORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}" "${KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
+          ks="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$ks"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
+            out="artifacts/${PREFIX}_android-$abi.apk"
+            unzip -Z1 "$apk" | grep -Fx "lib/$abi/libhpp_flutter.so"
+            unzip -Z1 "$apk" | grep -Fx "lib/$abi/libmpv.so"
+            "$signer" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD \
+              --v4-signing-enabled false --out "$out" "$apk"
+            "$signer" verify --print-certs "$out"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-${{ matrix.platform }}
+          path: artifacts/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: flutter-*
+          merge-multiple: true
+          path: artifacts
+      - name: Publish Flutter release without changing the main channel
+        working-directory: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          prefix="HGhub_${GITHUB_REF_NAME}"
+          files=(
+            "${prefix}_windows-x64-setup.exe" "${prefix}_windows-x64-portable.zip"
+            "${prefix}_macos-universal.zip" "${prefix}_ios-arm64-unsigned.ipa"
+            "${prefix}_android-arm64-v8a.apk" "${prefix}_android-armeabi-v7a.apk" "${prefix}_android-x86_64.apk"
+          )
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          - Windows x64 可选 Setup 安装包或 Portable 免安装压缩包。请完整解压后运行 hghub.exe。
+          - macOS 通用 ZIP 支持 Apple Silicon 和 Intel，未公证。
+          - iOS ARM64 提供未签名 IPA，安装前需要自行签名。
+          - Android 提供按 ABI 签名的 APK，多数手机请选择 arm64-v8a。
+          EOF
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
+            --title "HGhub Flutter ${GITHUB_REF_NAME#flutter-}" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${files[@]}" SHA256SUMS.txt

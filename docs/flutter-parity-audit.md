@@ -61,7 +61,7 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 | 表单、认证、网页登录 | `PluginForms.tsx` 及两端原生实现 | `form.actions/submit`、认证、可选 WebLoginProvider | 有表单，检测 WebView2 后注入 | 有表单，未注入网页登录提供者 | P1。`packages/hpp_flutter/rust/src/api.rs` 只在 Windows 注册，`android.rs` 仅初始化 JNI 上下文。Android 要补原生提供者、取消、会话隔离和回传，再验证登录持久性。 |
 | 自检、日志、缓存管理 | 有日志，主线无本分支新增的三个维护命令 | 本分支增加 `plugin.selfTest/storage.usage/cache.clear` | 有入口 | 共用入口 | `plugin_tools.dart`、`lib/settings.dart`、`rust/hpp/src/maintenance.rs`。Flutter 有独立自检和本地用量/清理能力。P2 回归导出路径和活跃媒体清理边界。 |
 | 网络、代理和资源 | `ProxySettings.tsx` 和媒体会话 | 系统/自定义代理、严格策略、缓存、请求头与归属、Range | 设置、探测、会话代理 | 同左 | `lib/settings.dart`、`media_results.dart`、`rust/hpp/src/network*.rs`、`media.rs`。P1 验证带头图片、Cookie、代理切换、取消后迟到响应和 64 会话上限。 |
-| 设置与应用更新 | `ApplicationSettings.tsx` 比较版本及打开发布页 | 应用版本不属插件协议 | 可查主线正式发布标签 | 同左 | `lib/settings.dart:checkRelease` 只显示主线标签。P2 需独立确定 Flutter 渠道、比较版本、给出可用更新入口。与插件更新、内容追更分离。 |
+| 设置与应用更新 | `ApplicationSettings.tsx` 比较版本及打开发布页 | 应用版本不属插件协议 | 检查 Flutter 正式发布 | 同左 | `lib/settings.dart:checkRelease` 仅比较已发布的 `flutter-x.x.x` 标签，发现新版可打开发布页。待首轮标签发布后验证。与插件更新、内容追更分离。 |
 | 快捷键和原生交互 | 原客户端有桌面窗口及手机全屏适配 | 宿主职责 | Esc、F11、空格、M、F、左右快进退、首页上下键、迷你窗和置顶 | 系统返回、旋转、清屏、全屏上下滑切集 | `lib/main.dart`、`lib/home.dart`、`lib/player.dart`、`lib/mobile_player.dart`、`windows/runner/`、`android/app/src/main/`。P1 回归焦点、窗口恢复、系统栏、后台和真机手势。 |
 | 其他平台 | 主线另有平台构建 | 需各平台宿主、媒体声明和登录适配 | 不代验 | 不代验 | 平台优先。`lib/main.dart` 已为五端创建真实宿主。Linux 外部初测未反馈明显功能问题，干净环境需补 VA-API Wayland 运行库。macOS 与 iOS 的构建和播放结果见下方平台验收。 |
 
@@ -130,7 +130,9 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 
 ### P2 高级能力
 
-- [ ] P2 补解析器记忆、外部流确认、文章与文内媒体、独立信息流、Flutter 版本更新引导。
+- [ ] P2 补解析器记忆、外部流确认、文章与文内媒体、独立信息流。
+- [x] Flutter 应用更新检查与标签发布工作流已接入。
+- [ ] 首次推送 `flutter-x.x.x` 后核对七个制品、签名和校验文件，验证旧版提示更新、同版不提示及下载跳转。
 
 > 文末小计
 1. **换源、预加载、播放稳定性收尾。**

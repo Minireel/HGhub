@@ -19,6 +19,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:pub_semver/pub_semver.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'preferences.dart';
 import 'browse_scroll.dart';

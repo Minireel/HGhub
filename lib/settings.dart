@@ -31,6 +31,8 @@ class _SettingsPageState extends State<SettingsPage> {
   bool busy = false, cleared = false;
   String? error;
   String release = '检查更新';
+  Version? available;
+  Future<void> Function()? retry;
   Hpp get host => widget.host!;
   @override
   void initState() {
@@ -52,39 +54,71 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() {
       busy = true;
       error = null;
+      retry = null;
     });
     try {
       await job();
     } catch (e) {
       error = e.toString();
+      retry = job == checkRelease || job == openRelease ? job : read;
     } finally {
       if (mounted) setState(() => busy = false);
     }
   }
 
   Future<void> checkRelease() async {
+    final current = Version.parse(appBuildName!);
+    final tagPattern = RegExp(
+      r'^flutter-((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$',
+    );
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
+    Version? latest;
     try {
-      final request = await http.getUrl(
-        Uri.https('api.github.com', '/repos/Minireel/HGhub/releases/latest'),
-      );
-      final response = await request.close().timeout(
-        const Duration(seconds: 12),
-      );
-      final body = await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 12));
-      if (response.statusCode == 404) {
-        release = '暂无正式发布';
-        return;
+      for (var page = 1; ; page++) {
+        final request = await http.getUrl(
+          Uri.https('api.github.com', '/repos/Minireel/HGhub/releases', {
+            'per_page': '100',
+            'page': '$page',
+          }),
+        );
+        final response = await request.close().timeout(
+          const Duration(seconds: 12),
+        );
+        if (response.statusCode != 200) {
+          throw StateError('检查更新失败 · HTTP ${response.statusCode}');
+        }
+        final body = await response
+            .transform(utf8.decoder)
+            .join()
+            .timeout(const Duration(seconds: 12));
+        final releases = jsonDecode(body) as List;
+        for (final entry in releases.cast<Json>()) {
+          if (entry['draft'] == true || entry['prerelease'] == true) continue;
+          final match = tagPattern.firstMatch(entry['tag_name'] as String);
+          if (match == null) continue;
+          final version = Version.parse(match[1]!);
+          if (latest == null || version > latest) latest = version;
+        }
+        if (releases.length < 100) break;
       }
-      if (response.statusCode != 200) {
-        throw StateError('检查失败 · HTTP ${response.statusCode}');
-      }
-      release = '主线 ${jsonDecode(body)['tag_name']}';
+      available = latest != null && latest > current ? latest : null;
+      release = latest == null
+          ? '暂无 Flutter 版本'
+          : available == null
+          ? '已是最新版本'
+          : '发现新版本 $available';
     } finally {
       http.close(force: true);
+    }
+  }
+
+  Future<void> openRelease() async {
+    final url = Uri.https(
+      'github.com',
+      '/Minireel/HGhub/releases/tag/flutter-$available',
+    );
+    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+      throw StateError('无法打开下载页面');
     }
   }
 
@@ -551,15 +585,21 @@ class _SettingsPageState extends State<SettingsPage> {
           ]),
         ],
         group(LucideIcons.info, '关于', [
-          link('HGhub', '0.1.0 · Flutter 预览', null),
-          link('GitHub 正式发布', release, busy ? null : () => run(checkRelease)),
+          link('HGhub', 'Flutter · $appBuildName', null),
+          link('应用更新', release, busy ? null : () => run(checkRelease)),
+          if (available != null)
+            link(
+              '前往下载',
+              'GitHub Releases',
+              busy ? null : () => run(openRelease),
+            ),
           link(
             '开源许可',
             '',
             () => showLicensePage(
               context: context,
               applicationName: 'HGhub',
-              applicationVersion: '0.1.0',
+              applicationVersion: appBuildName,
             ),
           ),
         ]),
@@ -578,7 +618,7 @@ class _SettingsPageState extends State<SettingsPage> {
             if (busy) LinearProgressIndicator(color: fg, minHeight: 2),
             if (error != null)
               TextButton(
-                onPressed: () => run(widget.host == null ? checkRelease : read),
+                onPressed: () => run(retry!),
                 child: Text('$error · 重试'),
               ),
             if (box.maxWidth >= 800)
