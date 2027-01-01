@@ -1,6 +1,6 @@
 # HGhub Flutter 替代 Tauri 2 检查清单
 
-更新于 2027-01-01。以本地 `hghub-flutter` 的 `7cfd8dc` 加当前未提交工作树为准。对照本仓库 `main` 和 `origin/main` 的 `98f2fc1`（Tauri 2 v0.0.12）。使用 Git 对象和工作树对照，未切换分支。单独检出 `7cfd8dc` 看不到本轮补齐项。
+更新于 2027-01-01。功能对照基于 `hghub-flutter` 的 `d144334`，三端适配和 Apple 验证更新至 `ebf199b`。对照本仓库 `main` 和 `origin/main` 的 `98f2fc1`（Tauri 2 v0.0.12）。使用 Git 对象和工作树对照，未切换分支。
 
 ## 当前进度
 
@@ -63,7 +63,7 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 | 网络、代理和资源 | `ProxySettings.tsx` 和媒体会话 | 系统/自定义代理、严格策略、缓存、请求头与归属、Range | 设置、探测、会话代理 | 同左 | `lib/settings.dart`、`media_results.dart`、`rust/hpp/src/network*.rs`、`media.rs`。P1 验证带头图片、Cookie、代理切换、取消后迟到响应和 64 会话上限。 |
 | 设置与应用更新 | `ApplicationSettings.tsx` 比较版本及打开发布页 | 应用版本不属插件协议 | 可查主线正式发布标签 | 同左 | `lib/settings.dart:checkRelease` 只显示主线标签。P2 需独立确定 Flutter 渠道、比较版本、给出可用更新入口。与插件更新、内容追更分离。 |
 | 快捷键和原生交互 | 原客户端有桌面窗口及手机全屏适配 | 宿主职责 | Esc、F11、空格、M、F、左右快进退、首页上下键、迷你窗和置顶 | 系统返回、旋转、清屏、全屏上下滑切集 | `lib/main.dart`、`lib/home.dart`、`lib/player.dart`、`lib/mobile_player.dart`、`windows/runner/`、`android/app/src/main/`。P1 回归焦点、窗口恢复、系统栏、后台和真机手势。 |
-| 其他平台 | 主线另有平台构建 | 需各平台宿主、媒体声明和登录适配 | 不代验 | 不代验 | 平台优先。`lib/main.dart` 已为五端创建真实宿主。Linux 交云设备验证，macOS/iOS 交 GitHub Actions。编译通过不能替代设备验收。 |
+| 其他平台 | 主线另有平台构建 | 需各平台宿主、媒体声明和登录适配 | 不代验 | 不代验 | 平台优先。`lib/main.dart` 已为五端创建真实宿主。Linux 由外部测试者验证。macOS 与 iOS 的构建和播放结果见下方平台验收。 |
 
 ## HPP Core 逐层核对
 
@@ -102,6 +102,16 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 - [x] 按实际能力接入字幕、直播和云端片库。真实字幕、频道和账号仍需下列验收。
 - [x] 静态分析、26 项 Flutter 测试、Android x86_64 构建与覆盖安装。Windows 本轮仅记录用户体验反馈和离线组件渲染。
 
+### 优先平台验收
+
+- [x] Linux、macOS、iOS 工程、HPP 打包及宿主入口接入。共用解码器探测，只声明可用的 progressive，不提供网页登录。
+- [ ] Linux 云设备由外部测试者验证。依赖、构建及本地样片命令见 [README](../README.md)。
+- [x] macOS Release 通用包。HPP 和 Mpv 均含 arm64 与 x86_64，Apple Silicon runner 上运行播放测试通过。Intel 未运行。
+- [x] iOS 未签名 ARM64 Release 包。HPP 和 Mpv 架构核对通过，另在 iPhone 模拟器 Debug 包运行播放测试通过。
+- [ ] Apple 真机交互、签名安装、HLS、后台恢复、硬解、文件选择及全屏或旋转仍需逐端验收。
+
+[GitHub Actions 53149063516](https://github.com/Minireel/HGhub/actions/runs/53149063516) 对应 `ebf199b`。两个 Release 包均使用正式入口。播放测试使用独立的 `tools/apple/smoke.dart` 入口和应用共用的宿主初始化，导入公开示例，设置 Flutter butterfly HTTPS MP4，搜索并读取详情，准备本地媒体会话，等待首帧，跳转至 2 秒并检查进度超过 2.3 秒，释放播放器和会话。未自动点击正式界面。
+
 ### P0 播放稳定性
 
 - [ ] 两个真实来源切换，验证同名不同年份、季集歧义、跨页、取消、目标已有进度和关联恢复。
@@ -117,14 +127,9 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 - [ ] 补 Android 网页登录、来源排序持久化、启动检查和双端插件更新调度。
 - [ ] 验收代理、相对插件列表、长期浏览缓存回收、窗口焦点与系统返回。
 
-### P2 高级能力与 P3 平台
+### P2 高级能力
 
 - [ ] P2 补解析器记忆、外部流确认、文章与文内媒体、独立信息流、Flutter 版本更新引导。
-- [x] Linux、macOS、iOS 工程、HPP 打包及宿主入口接入。
-- [ ] Linux 云设备由外部测试者验证。
-- [ ] P3 macOS 适配交 GitHub Actions 验证。
-- [ ] P3 iOS 适配交 GitHub Actions 验证。
-
 
 > 文末小计
 1. **换源、预加载、播放稳定性收尾。**

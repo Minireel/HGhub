@@ -6,7 +6,7 @@
 
 **Flutter Android 分支**在 API 35 x86_64 调试包验证了单文件插件选择与启用、设置、首页推荐、分类、搜索来源选择、详情、选集及 MP4 播放。全屏播放器支持上下滑切集，媒体通过 Rust 本地会话交给 libmpv。ARM64 已构建；真机播放、HLS、网页登录及相对插件列表待验收。
 
-**Flutter Linux、macOS 和 iOS** 已接入同进程 HPP 宿主及 media_kit。Linux 和 macOS 使用桌面界面，iOS 使用移动界面。三端复用解码器探测，仅在探测通过时声明 progressive，未注册网页登录提供者。iOS 可复制日志，未提供文件导出。源码接入不代表设备播放验收。
+**Flutter Linux、macOS 和 iOS** 已接入同进程 HPP 宿主及 media_kit。Linux 和 macOS 使用桌面界面，iOS 使用移动界面。三端复用解码器探测，仅在探测通过时声明 progressive，未注册网页登录提供者。iOS 可复制日志，未提供文件导出。[Apple 验证](https://github.com/Minireel/HGhub/actions/runs/53149063516)通过 macOS 双架构及 iOS 未签名 ARM64 构建。macOS Apple Silicon 和 iOS 模拟器使用独立测试入口，验证示例插件搜索、详情、HTTPS MP4 经本地会话出首帧、跳转及释放。Linux、Intel Mac 运行和 iOS 真机仍待验收。
 
 **Flutter 两端的新增接入**包括分类片单、换源确认、下一集预加载、评论互动、详情字幕、直播及「我的」云端片库。可选入口取决于已启用来源的方法和实际数据。组件测试覆盖部分流程，尚未完成逐来源和逐平台验收。当前只声明 progressive，Android 尚未接入网页登录提供者。下表仍为主线记录。
 
