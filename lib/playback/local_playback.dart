@@ -5,14 +5,14 @@ import '../preferences.dart';
 import 'session.dart';
 
 import 'package:flutter/widgets.dart';
-import 'package:hpp_flutter/hpp_flutter.dart' show PluginFailure;
+import 'package:hpp_flutter/hpp_flutter.dart' show PluginFailure, Json;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
-class LocalPlayback extends ChangeNotifier {
+class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
   LocalPlayback(
     File? file,
-    this.session,
+    this.mediaSession,
     this.advance, {
     this.nextWork,
     this.active = true,
@@ -35,6 +35,7 @@ class LocalPlayback extends ChangeNotifier {
   void setActive(bool value) {
     active = value;
     if (!active) {
+      session?.cancelNext();
       resumeOnReturn =
           player.state.playing || player.state.duration == Duration.zero;
       player.pause().catchError(report);
@@ -44,6 +45,57 @@ class LocalPlayback extends ChangeNotifier {
   }
 
   VoidCallback? nextWork;
+  bool foreground = true;
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
+    if (!foreground) session?.cancelNext();
+  }
+
+  void _checkPreload(Duration position) {
+    final state = player.state;
+    if (disposed ||
+        reloading ||
+        !foreground ||
+        !active ||
+        !preferences.preload ||
+        nextWork != null ||
+        advance == null ||
+        !state.playing ||
+        state.buffering ||
+        position.inSeconds < 3 ||
+        state.duration <= position ||
+        (state.duration - position).inSeconds > 60) {
+      return;
+    }
+    session!.warmNext().catchError(report);
+  }
+
+  void _preferencesChanged() {
+    if (!preferences.preload) session?.cancelNext();
+  }
+
+  List<Json> get subtitles =>
+      ((mediaSession?.media['playback']['subtitles'] as List?) ?? const [])
+          .cast<Json>();
+  int? _selected;
+  int get selectedSubtitle =>
+      _selected ?? subtitles.indexWhere((t) => t['default'] == true);
+  Future<void> chooseSubtitle(int index) async {
+    if (disposed) return;
+    final track = index < 0 ? null : subtitles[index];
+    await player.setSubtitleTrack(
+      track == null
+          ? SubtitleTrack.no()
+          : SubtitleTrack.uri(
+              track['url'],
+              title: track['label'],
+              language: track['language'],
+            ),
+    );
+    if (!disposed) _selected = index;
+  }
+
   final ValueChanged<PlaybackSession>? advance;
   late final VideoController controller;
   Widget video(BoxFit fit) => Video(
@@ -69,7 +121,12 @@ class LocalPlayback extends ChangeNotifier {
       subscriptions.add(stream.listen((_) => notifyListeners()));
     }
     subscriptions.add(events.error.listen(onError));
-    if (session case final current?) {
+    if (mediaSession case final current?) {
+      WidgetsBinding.instance.addObserver(this);
+      preferences.addListener(_preferencesChanged);
+      if (session != null) {
+        subscriptions.add(events.position.listen(_checkPreload));
+      }
       subscriptions.add(
         events.playing.listen((playing) {
           if (playing && !active) {
@@ -92,9 +149,11 @@ class LocalPlayback extends ChangeNotifier {
           }
         }),
       );
-      checkpoint = Timer.periodic(const Duration(seconds: 10), (_) {
-        if (player.state.playing) save();
-      });
+      if (session != null) {
+        checkpoint = Timer.periodic(const Duration(seconds: 10), (_) {
+          if (player.state.playing) save();
+        });
+      }
       openSession(current.resume, active).catchError(report);
     } else {
       player
@@ -103,7 +162,9 @@ class LocalPlayback extends ChangeNotifier {
     }
   }
 
-  final PlaybackSession? session;
+  final MediaSession? mediaSession;
+  PlaybackSession? get session =>
+      mediaSession is PlaybackSession ? mediaSession as PlaybackSession : null;
   Timer? checkpoint, expiry;
   bool disposed = false, reloading = false, retried = false;
 
@@ -144,27 +205,22 @@ class LocalPlayback extends ChangeNotifier {
   }
 
   void save() {
-    if (!reloading) session!.save(player.state).catchError(report);
+    if (!reloading) session?.save(player.state).catchError(report);
   }
 
   Future<void> openSession(Duration start, bool play) async {
-    final current = session!;
+    final current = mediaSession!;
     expiry?.cancel();
     await player.open(Media(current.url, start: start), play: play && active);
     if (disposed) return;
     final info = current.media['playback'];
-    for (final track in info['subtitles'] ?? []) {
-      if (track['default'] == true) {
-        await player.setSubtitleTrack(
-          SubtitleTrack.uri(
-            track['url'],
-            title: track['label'],
-            language: track['language'],
-          ),
-        );
-        break;
-      }
+    final index = selectedSubtitle;
+    if (index >= 0 && index < subtitles.length) {
+      await chooseSubtitle(index);
+    } else if (_selected != null) {
+      await chooseSubtitle(-1);
     }
+    if (disposed) return;
     if (info['expiresAt'] case final int deadline) {
       final remaining = deadline - DateTime.now().millisecondsSinceEpoch;
       if (remaining > 1000) {
@@ -178,7 +234,7 @@ class LocalPlayback extends ChangeNotifier {
 
   void onError(String message) {
     if (disposed || reloading) return;
-    if (session == null || retried && !preferences.fallback) {
+    if (mediaSession == null || retried && !preferences.fallback) {
       report(message);
       return;
     }
@@ -195,13 +251,13 @@ class LocalPlayback extends ChangeNotifier {
     reloading = true;
     expiry?.cancel();
     try {
-      if (!await session!.switchStream()) {
+      if (!await mediaSession!.switchStream()) {
         report(reason);
         return;
       }
       if (disposed) return;
-      await openSession(state.position, true);
-      if (!disposed) await session!.activity(player.state.playing);
+      await openSession(session == null ? Duration.zero : state.position, true);
+      if (!disposed) await mediaSession!.activity(player.state.playing);
     } catch (e) {
       report(e);
     } finally {
@@ -214,13 +270,13 @@ class LocalPlayback extends ChangeNotifier {
     final state = player.state;
     reloading = true;
     try {
-      await session!.refresh();
+      await mediaSession!.refresh();
       if (disposed) return;
       await openSession(
-        state.position,
+        session == null ? Duration.zero : state.position,
         state.playing || state.duration == Duration.zero,
       );
-      if (!disposed) await session!.activity(player.state.playing);
+      if (!disposed) await mediaSession!.activity(player.state.playing);
     } catch (e) {
       if (!disposed &&
           preferences.fallback &&
@@ -264,11 +320,16 @@ class LocalPlayback extends ChangeNotifier {
       subscription.cancel();
     }
     disposed = true;
+    if (mediaSession != null) {
+      WidgetsBinding.instance.removeObserver(this);
+      preferences.removeListener(_preferencesChanged);
+      session?.cancelNext();
+    }
     checkpoint?.cancel();
     expiry?.cancel();
     if (session != null) save();
     player.dispose().whenComplete(() async {
-      await session?.close();
+      await mediaSession?.close();
     });
     super.dispose();
   }

@@ -496,7 +496,9 @@ class _HomeFeedState extends State<HomeFeed> {
                           key: ObjectKey(session),
                           index: 0,
                           session: session,
-                          source: work.plugin,
+                          source: work.plugin.id == session.key.plugin
+                              ? work.plugin
+                              : null,
                           onSearch: widget.onSearch,
                           onClean: widget.onClean,
                           onMore: widget.onFull,
@@ -511,7 +513,9 @@ class _HomeFeedState extends State<HomeFeed> {
                       active: widget.active,
                       index: 0,
                       session: current,
-                      sourceName: work.plugin.name,
+                      sourceName: work.plugin.id == session.key.plugin
+                          ? work.plugin.name
+                          : null,
                       full: widget.full,
                       onFull: widget.onFull,
                       onLock: (v) => setState(() => locked = v),

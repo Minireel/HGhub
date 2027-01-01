@@ -6,23 +6,26 @@ import 'package:flutter/gestures.dart'
 import 'dart:convert';
 import 'dart:io' show File, Platform, HttpClient;
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble, PathMetric;
+import 'dart:ui' show ImageFilter, lerpDouble, PathMetric;
 
 import 'package:flutter/material.dart';
 import 'package:path_drawing/path_drawing.dart';
 import 'package:xml/xml.dart';
 
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:prism_ui/liquid_glass.dart' as prism;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 import 'preferences.dart';
+import 'browse_scroll.dart';
+import 'features/hpp/catalog_showcase.dart';
 import 'overlays.dart';
 import 'features/hpp/search.dart';
 import 'features/hpp/catalog.dart';
+import 'features/hpp/cloud_library.dart';
+import 'features/hpp/live.dart';
 import 'features/hpp/plugin_center.dart';
 import 'features/hpp/workspace.dart';
 import 'playback/session.dart';
@@ -35,6 +38,7 @@ part 'browse.dart';
 part 'player.dart';
 part 'home.dart';
 part 'mobile.dart';
+part 'mobile_dock.dart';
 part 'mobile_player.dart';
 part 'episode_slide.dart';
 
@@ -470,6 +474,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                                             rail: rail,
                                             toggle: widget.toggle,
                                             play: watch,
+                                            manage: () => go(3),
                                             playing:
                                                 page != 4 || session != null,
                                           )

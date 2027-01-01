@@ -3,10 +3,18 @@ import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 class MediaResults {
-  MediaResults(this.plugin);
+  MediaResults(
+    this.plugin, {
+    this.assetField = 'cover',
+    this.backdropLimit = 0,
+  });
+  final int backdropLimit;
+  final String? assetField;
+  String? failureCode;
   final Plugin plugin;
   final items = <String, Json>{};
   final covers = <String, String>{};
+  final backdrops = <String, String>{};
   final sessions = <String>[];
   final used = <String>{};
   String? request, cursor, error;
@@ -30,23 +38,36 @@ class MediaResults {
     final id = host.requestId();
     request = id;
     error = null;
+    failureCode = null;
     try {
       final result = await fetch(id);
       if (request != id) return;
       final fresh = <Json>[];
+      final wide = <Json>[];
       for (final item in (result['items'] as List).cast<Json>()) {
         if (items.containsKey(item['id'])) continue;
         items[item['id']] = item;
-        if (item['cover'] != null) fresh.add(item);
+        if (assetField != null && item[assetField] != null) fresh.add(item);
+        if (cursor == null &&
+            wide.length < backdropLimit &&
+            item['backdrop'] != null &&
+            item['backdrop'] != item[assetField]) {
+          wide.add(item);
+        }
       }
       if (cursor != null) used.add(cursor!);
       cursor = result['next'];
       if (used.contains(cursor)) cursor = null;
       if (advance != null && items.length > advance) start = advance;
       changed();
-      if (fresh.isNotEmpty) {
+      // assets.prepare accepts at most 200 images per batch. Covers keep priority.
+      if (fresh.length + wide.length > 200) {
+        wide.length = (200 - fresh.length).clamp(0, wide.length);
+      }
+      if (fresh.isNotEmpty || wide.isNotEmpty) {
         final assets = await host.images(plugin.id, [
-          for (final item in fresh) item['cover'],
+          for (final item in fresh) item[assetField],
+          for (final item in wide) item['backdrop'],
         ]);
         if (request != id) {
           await host.release(assets['sessionId']);
@@ -56,9 +77,15 @@ class MediaResults {
         for (final (i, item) in fresh.indexed) {
           covers[item['id']] = assets['urls'][i];
         }
+        for (final (i, item) in wide.indexed) {
+          backdrops[item['id']] = assets['urls'][fresh.length + i];
+        }
       }
     } catch (e) {
-      if (request == id) error = e.toString();
+      if (request == id) {
+        error = e.toString();
+        if (e is PluginFailure) failureCode = e.code;
+      }
     } finally {
       if (request == id) {
         request = null;

@@ -248,6 +248,31 @@ class Hpp {
     'limit': 24,
     'cursor': ?cursor,
   }, request);
+  Future<Json> commentPage(
+    String id,
+    Json target,
+    String request, {
+    String? cursor,
+  }) async => await _call(id, 'comments.list', {
+    'target': target,
+    'limit': 24,
+    'cursor': ?cursor,
+  }, request);
+  Future<Json?> sendComment(
+    String id,
+    Json target,
+    String text,
+    String request,
+  ) async => await _call(id, 'comments.send', {
+    'target': target,
+    'text': text,
+  }, request);
+  Future<void> likeComment(
+    String id,
+    String commentId,
+    bool on,
+    String request,
+  ) => _call(id, 'comments.like', {'commentId': commentId, 'on': on}, request);
   Future<Json> detail(String id, String media, String request) async =>
       await _call(id, 'media.getDetail', {'id': media}, request);
   Future<Json> episodes(
@@ -276,6 +301,85 @@ class Hpp {
         'version': media['version'],
         'requestId': request,
       });
+  Future<List<Json>> linkedSources(String id, String media) async =>
+      (await _send('library.sources.get', {
+        'pluginId': id,
+        'mediaId': media,
+      }) as List).cast<Json>();
+  Future<void> linkSources(String from, Json item, String to, Json target) =>
+      _send('library.sources.link', {
+        'from': {'pluginId': from, 'item': item},
+        'to': {'pluginId': to, 'item': target},
+      });
+  Future<Json> prepareNext(EpisodeKey key, String request) async =>
+      await _send('media.prepare', {
+        'id': key.plugin,
+        'requestId': request,
+        'args': {...key.args, 'reason': 'preload'},
+      });
+  Future<int> preload(String session, double position) async => (await _send(
+    'media.preload',
+    {'sessionId': session, 'positionSec': position},
+  ))['bytes'];
+  Future<void> stopPreload(String session) =>
+      _send('media.preload.cancel', {'sessionId': session});
+  Future<void> follow(String id,String author,bool on,String request) =>
+      _call(id,'interact.follow',{'authorId':author,'on':on},request);
+  Future<Json> cloudMedia(
+    String id,
+    String kind,
+    String request, {
+    String? cursor,
+    String? folder,
+  }) async => await _call(id, 'library.listMedia', {
+    'kind': kind,
+    'folderId': ?folder,
+    'cursor': ?cursor,
+    'limit': 24,
+  }, request);
+  Future<List<Json>> folders(String id, String request) async =>
+      (await _call(id, 'library.listFolders', {}, request) as List)
+          .cast<Json>();
+  Future<Json> following(String id, String request, {String? cursor}) async =>
+      await _call(id, 'library.listFollowing', {
+        'cursor': ?cursor,
+        'limit': 24,
+      }, request);
+  Future<List<Json>> liveGroups(String id, String request) async =>
+      (await _call(id, 'live.getGroups', {}, request) as List).cast<Json>();
+  Future<Json> channels(
+    String id,
+    String request, {
+    String? group,
+    String? cursor,
+  }) async => await _call(id, 'live.listChannels', {
+    'groupId': ?group,
+    'cursor': ?cursor,
+    'limit': 40,
+  }, request);
+  Future<List<Json>> programmes(
+    String id,
+    String channel,
+    int from,
+    int to,
+    String request,
+  ) async => (await _call(id, 'live.getProgrammes', {
+    'channelId': channel,
+    'from': from,
+    'to': to,
+  }, request) as List).cast<Json>();
+  Future<Json> prepareLive(
+    String id,
+    String channel,
+    String request, {
+    String? server,
+    int? stream,
+  }) async => await _send('live.prepare', {
+    'id': id,
+    'requestId': request,
+    'args': {'channelId': channel, 'reason': 'play', 'serverId': ?server},
+    'streamIndex': ?stream,
+  });
   Future<Json> prepare(
     EpisodeKey key,
     String request, {

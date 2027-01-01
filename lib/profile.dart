@@ -23,15 +23,32 @@ class Profile extends StatefulWidget {
 }
 
 class _ProfileState extends State<Profile> {
-  static const names = ['继续观看', '我的收藏', '观看历史', '偏好设置'];
+  static const names = ['继续观看', '我的收藏', '观看历史', '偏好设置', '云端片库'];
   static const icons = [
     LucideIcons.play,
     LucideIcons.star,
     LucideIcons.history,
     LucideIcons.slidersHorizontal,
+    LucideIcons.cloud,
   ];
   late int page = widget.compact ? 2 : 0;
   bool managing = false;
+  List<Plugin> get cloudSources => plugins.values
+      .where(
+        (p) =>
+            (preferences.complete || p.meta['mature'] != true) &&
+            p.supports('library.listMedia'),
+      )
+      .toList();
+  Widget cloud() => widget.playing || cloudSources.isEmpty
+      ? const SizedBox.shrink()
+      : CloudLibrary(
+          host: widget.host,
+          sources: cloudSources,
+          manage: widget.manage,
+          play: widget.play,
+          onImport: reload,
+        );
   final pages = <int>[];
   bool back() {
     if (managing) {
@@ -75,6 +92,10 @@ class _ProfileState extends State<Profile> {
         error = null;
         plugins = {for (final p in installed) p.id: p};
         entries = list;
+        if (cloudSources.isEmpty) {
+          pages.removeWhere((i) => i == 4);
+          if (page == 4) page = widget.compact ? 2 : 0;
+        }
       });
     } catch (e) {
       if (mounted) setState(() => error = e.toString());
@@ -450,8 +471,6 @@ class _ProfileState extends State<Profile> {
           Row(
             children: [
               Expanded(child: label('我的', 23, bold: true)),
-              if (widget.manage != null)
-                icon(LucideIcons.puzzle, widget.manage!, '插件管理'),
               icon(
                 dark ? LucideIcons.sun : LucideIcons.moon,
                 widget.toggle,
@@ -485,29 +504,59 @@ class _ProfileState extends State<Profile> {
                 ],
               ),
             ),
+          if (widget.manage case final manage?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: _PluginEntry(
+                count: entries == null
+                    ? null
+                    : plugins.values
+                          .where(
+                            (plugin) =>
+                                plugin.enabled &&
+                                (preferences.complete ||
+                                    plugin.meta['mature'] != true),
+                          )
+                          .length,
+                onTap: manage,
+              ),
+            ),
           Row(
             children: [
-              for (final (i, name) in [(2, '历史'), (1, '收藏'), (3, '设置')])
-                TextButton(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.only(right: 18),
-                    minimumSize: const Size(0, 48),
-                  ),
-                  onPressed: () => setState(() {
-                    page = i;
-                    selected.clear();
-                    managing = false;
-                  }),
-                  child: label(
-                    name,
-                    16,
-                    bold: page == i,
-                    color: page == i
-                        ? Theme.of(context).colorScheme.primary
-                        : fg.withValues(alpha: .52),
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final (i, name) in [
+                        (2, '历史'),
+                        (1, '收藏'),
+                        if (cloudSources.isNotEmpty) (4, '云端片库'),
+                        (3, '设置'),
+                      ])
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.only(right: 18),
+                            minimumSize: const Size(0, 48),
+                          ),
+                          onPressed: () => setState(() {
+                            page = i;
+                            selected.clear();
+                            managing = false;
+                          }),
+                          child: label(
+                            name,
+                            16,
+                            bold: page == i,
+                            color: page == i
+                                ? Theme.of(context).colorScheme.primary
+                                : fg.withValues(alpha: .52),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              const Spacer(),
+              ),
               if (page == 2 && watching + watched > 0)
                 TextButton(
                   onPressed: () => setState(() {
@@ -521,6 +570,8 @@ class _ProfileState extends State<Profile> {
           Expanded(
             child: page == 3
                 ? SettingsPage(host: widget.host, entries: items, mobile: true)
+                : page == 4
+                ? cloud()
                 : library(shade),
           ),
         ],
@@ -540,33 +591,40 @@ class _ProfileState extends State<Profile> {
                 padding: const EdgeInsets.only(left: 13, bottom: 18),
                 child: label('我的', 22, bold: true),
               ),
-              for (final (i, name) in names.indexed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: button(
-                    Row(
-                      children: [
-                        Icon(
-                          icons[i],
-                          size: 19,
-                          color: i == page ? scheme.primary : null,
+              Expanded(
+                child: ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    for (final (i, name) in names.indexed)
+                      if (i != 4 || cloudSources.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: button(
+                            Row(
+                              children: [
+                                Icon(
+                                  icons[i],
+                                  size: 19,
+                                  color: i == page ? scheme.primary : null,
+                                ),
+                                gap,
+                                label(name, 16, bold: i == page),
+                              ],
+                            ),
+                            () => setState(() {
+                              if (page != i) pages.add(page);
+                              page = i;
+                              selected.clear();
+                            }),
+                            pad: 14,
+                            fill: i == page
+                                ? scheme.primary.withValues(alpha: .13)
+                                : null,
+                          ),
                         ),
-                        gap,
-                        label(name, 16, bold: i == page),
-                      ],
-                    ),
-                    () => setState(() {
-                      if (page != i) pages.add(page);
-                      page = i;
-                      selected.clear();
-                    }),
-                    pad: 14,
-                    fill: i == page
-                        ? scheme.primary.withValues(alpha: .13)
-                        : null,
-                  ),
+                  ],
                 ),
-              const Spacer(),
+              ),
               icon(
                 dark ? LucideIcons.moon : LucideIcons.sun,
                 widget.toggle,
@@ -588,7 +646,7 @@ class _ProfileState extends State<Profile> {
                 ? SettingsPage(host: widget.host, entries: visible)
                 : Padding(
                     padding: const EdgeInsets.all(28),
-                    child: library(shade),
+                    child: page == 4 ? cloud() : library(shade),
                   ),
           ),
         ),
@@ -653,4 +711,40 @@ class _LibraryCoverState extends State<_LibraryCover> {
       r: 8,
     ),
   );
+}
+
+class _PluginEntry extends StatelessWidget {
+  const _PluginEntry({required this.count, required this.onTap});
+  final int? count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerHigh,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: scheme.onSurface.withValues(alpha: .08)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              const Icon(LucideIcons.puzzle, size: 19),
+              const SizedBox(width: 12),
+              Expanded(child: label('插件管理', 14)),
+              if (count != null)
+                label('已启用 $count 个', 13, color: scheme.onSurfaceVariant),
+              const SizedBox(width: 4),
+              const Icon(LucideIcons.chevronRight, size: 15),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

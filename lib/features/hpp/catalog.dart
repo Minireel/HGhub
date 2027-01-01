@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../browse_scroll.dart';
 import '../../playback/session.dart';
 import '../../preferences.dart';
 import '../../overlays.dart';
+import 'catalog_showcase.dart';
 import 'media_results.dart';
 import 'search.dart';
 
@@ -17,11 +19,13 @@ class Catalog extends StatefulWidget {
     required this.plugin,
     required this.play,
     this.compact = false,
+    this.header,
   });
   final Hpp host;
   final Plugin plugin;
   final ValueChanged<PlaybackSession> play;
   final bool compact;
+  final Widget? header;
   @override
   State<Catalog> createState() => CatalogState();
 }
@@ -29,10 +33,8 @@ class Catalog extends StatefulWidget {
 class CatalogState extends State<Catalog> {
   final trees = <(String, Object?), List<Json>>{};
   final previews = <String, MediaResults>{};
-  final pages = <String, PageController>{};
   final overview = ScrollController();
-  final grid = ScrollController();
-  bool showAll = false;
+  final grid = ScrollController(keepScrollOffset: false);
   List<Json>? categories;
   Json? parent, category, options;
   final filters = <String, List<String>>{};
@@ -54,7 +56,6 @@ class CatalogState extends State<Catalog> {
     super.didUpdateWidget(oldWidget);
     if (identity != (oldWidget.plugin.id, oldWidget.plugin.data['revision'])) {
       reset();
-      if (overview.hasClients) overview.jumpTo(0);
       readTree();
     }
   }
@@ -71,17 +72,12 @@ class CatalogState extends State<Catalog> {
   }
 
   void reset() {
-    showAll = false;
     cancel();
     parent = category = null;
     for (final r in previews.values) {
       r.close(host);
     }
     previews.clear();
-    for (final page in pages.values) {
-      page.dispose();
-    }
-    pages.clear();
   }
 
   @override
@@ -94,10 +90,7 @@ class CatalogState extends State<Catalog> {
 
   Future<void> readTree() async {
     categories = trees[identity];
-    if (categories case final cached?) {
-      if (widget.compact && cached.isNotEmpty) open(cached.first, cached.first);
-      return;
-    }
+    if (categories != null) return;
     final id = request = host.requestId();
     try {
       final result = await host.categories(plugin.id, id);
@@ -109,19 +102,26 @@ class CatalogState extends State<Catalog> {
     } finally {
       if (request == id) setState(() => request = null);
     }
-    if (mounted &&
-        request == null &&
-        widget.compact &&
-        categories?.isNotEmpty == true) {
-      open(categories!.first, categories!.first);
-    }
   }
 
   bool back() {
-    if (widget.compact || parent == null) return false;
+    if (parent == null) return false;
     setState(() {
       cancel();
       parent = category = null;
+    });
+    // Offstage keeps the old viewport and offset, so Flutter emits no
+    // dimension change when the shelf becomes visible again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || parent != null || !overview.hasClients) return;
+      final position = overview.position;
+      final source = position.context.notificationContext;
+      if (source != null) {
+        ScrollMetricsNotification(
+          metrics: position.copyWith(),
+          context: source,
+        ).dispatch(source);
+      }
     });
     return true;
   }
@@ -163,11 +163,23 @@ class CatalogState extends State<Catalog> {
     );
   }
 
-  MediaResults preview(String key) => previews.putIfAbsent(key, () {
-    final result = MediaResults(plugin);
+  MediaResults preview(String key) {
+    final previous = previews.remove(key);
+    if (previous != null) return previews[key] = previous;
+    final heroGroups = categories!.take(3).map((group) => group['id']).toSet();
+    // Each prepared page owns a Core image session. Keep recent shelves and
+    // the carousel, leaving room for playback even with very long trees.
+    if (previews.length >= 16) {
+      final oldest = previews.keys.firstWhere((id) => !heroGroups.contains(id));
+      previews.remove(oldest)!.close(host);
+    }
+    final result = MediaResults(
+      plugin,
+      backdropLimit: heroGroups.contains(key) ? 5 : 0,
+    );
     load(result, key);
-    return result;
-  });
+    return previews[key] = result;
+  }
 
   MediaResults get current => filtered ?? preview(category!['id']);
 
@@ -544,103 +556,89 @@ class CatalogState extends State<Catalog> {
     compact: widget.compact,
   );
 
-  Widget section(Json group, double width, double height, int count) {
-    final String key = group['id'];
-    final r = preview(key);
-    final rows = r.items.values.toList();
-    final page = pages.putIfAbsent(key, PageController.new);
-    final pageCount = (rows.length / count).ceil();
-    void go(int index) {
-      final duration = hgMotion(context, 220);
-      if (duration == Duration.zero) {
-        page.jumpToPage(index);
-      } else {
-        page.animateToPage(
-          index,
-          duration: duration,
-          curve: Curves.easeOutCubic,
+  List<CatalogSlide> get slides {
+    final wide = <String, CatalogSlide>{};
+    final portraits = <String, CatalogSlide>{};
+    for (final group in categories!.take(3)) {
+      final result = previews[group['id']];
+      if (result == null) continue;
+      for (final item in result.items.values) {
+        final String id = item['id'];
+        final backdrop = result.backdrops[id];
+        final cover = result.covers[id];
+        final url = backdrop ?? cover;
+        if (url == null || wide.containsKey(id)) continue;
+        if (backdrop != null) portraits.remove(id);
+        final target = backdrop == null ? portraits : wide;
+        if (target.length >= 5) continue;
+        target[id] = CatalogSlide(
+          title: item['title'],
+          image: ResizeImage.resizeIfNeeded(
+            backdrop == null ? 560 : (widget.compact ? 880 : 1280),
+            null,
+            NetworkImage(url),
+          ),
+          fallback: backdrop != null && cover != null
+              ? ResizeImage(NetworkImage(cover), width: 400)
+              : null,
+          open: () => selectMedia(context, host, plugin, item, widget.play),
         );
       }
     }
+    return [...wide.values, ...portraits.values].take(5).toList();
+  }
 
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: ink,
-                    padding: EdgeInsets.zero,
-                  ),
-                  onPressed: () => open(group, group),
-                  iconAlignment: IconAlignment.end,
-                  icon: const Icon(LucideIcons.chevronRight, size: 16),
-                  label: Text(
-                    group['label'],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+  String? caption(Json item) {
+    final total = item['totalEpisodes'], aired = item['episodeCount'];
+    if (aired is num && aired > 0 && item['status'] == 'ongoing') {
+      return '更新至${aired.toInt()}集';
+    }
+    if (total is num && total > 1) return '全${total.toInt()}集';
+    if (aired is num && aired > 1) {
+      return item['status'] == 'finished'
+          ? '全${aired.toInt()}集'
+          : '更新至${aired.toInt()}集';
+    }
+    if (item['year'] case final num year) return '${year.toInt()}';
+    return item['badge'] ?? (item['tags'] as List?)?.firstOrNull;
+  }
+
+  Widget section(Json group) {
+    final String key = group['id'];
+    final result = preview(key);
+    final rows = result.items.values.take(20).toList();
+    return CatalogShelf(
+      key: ValueKey((identity, key)),
+      compact: widget.compact,
+      title: group['label'],
+      open: () => open(group, group),
+      length: rows.length,
+      empty: status(result, key),
+      builder: (_, i) {
+        final item = rows[i];
+        final url = result.covers[item['id']] ?? result.backdrops[item['id']];
+        final placeholder = ColoredBox(
+          color: ink.withValues(alpha: .07),
+          child: Icon(
+            LucideIcons.film,
+            size: 26,
+            color: ink.withValues(alpha: .34),
+          ),
+        );
+        return CatalogPoster(
+          title: item['title'],
+          caption: caption(item),
+          image: url == null
+              ? placeholder
+              : Image.network(
+                  url,
+                  cacheWidth: 400,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => placeholder,
                 ),
-              ),
-            ),
-            if (rows.length > count) ...[
-              IconButton(
-                tooltip: '上一页',
-                onPressed: r.start == 0 ? null : () => go(r.start - 1),
-                icon: const Icon(LucideIcons.chevronLeft, size: 18),
-              ),
-              IconButton(
-                tooltip: '下一页',
-                onPressed: r.start + 1 >= pageCount
-                    ? null
-                    : () => go(r.start + 1),
-                icon: const Icon(LucideIcons.chevronRight, size: 18),
-              ),
-            ],
-            TextButton(
-              style: TextButton.styleFrom(foregroundColor: ink),
-              onPressed: () => open(group, group),
-              child: const Text('全部'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        SizedBox(
-          height: height,
-          child: rows.isEmpty
-              ? status(r, key)
-              : PageView.builder(
-                  key: PageStorageKey((identity, key)),
-                  controller: page,
-                  itemCount: pageCount,
-                  onPageChanged: (i) => setState(() => r.start = i),
-                  itemBuilder: (_, index) => Row(
-                    spacing: 16,
-                    children: [
-                      for (final item in rows.skip(index * count).take(count))
-                        SizedBox(width: width, child: poster(r, item)),
-                      if (index == pageCount - 1 &&
-                          rows.length % count != 0 &&
-                          r.cursor != null)
-                        SizedBox(
-                          width: width,
-                          child: TextButton(
-                            onPressed: () => open(group, group),
-                            child: const Text('查看更多'),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-        ),
-      ],
+          open: () => selectMedia(context, host, plugin, item, widget.play),
+        );
+      },
     );
   }
 
@@ -648,7 +646,7 @@ class CatalogState extends State<Catalog> {
     final r = current;
     final rows = r.items.values.toList();
     return CustomScrollView(
-      key: widget.compact ? PageStorageKey((identity, 'grid')) : null,
+      key: ValueKey((identity, category!['id'])),
       controller: grid,
       slivers: [
         if (widget.compact)
@@ -680,168 +678,154 @@ class CatalogState extends State<Catalog> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (categories == null) {
-      return Center(
-        child: error == null
-            ? const CircularProgressIndicator()
-            : retry(
-                error!,
-                () => setState(() {
-                  error = null;
-                  readTree();
-                }),
+  Widget get heading => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ?widget.header,
+      if (!widget.compact)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 14),
+          child: Text(
+            plugin.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600),
+          ),
+        ),
+    ],
+  );
+
+  Widget browse() => CustomScrollView(
+    key: PageStorageKey((identity, 'overview')),
+    controller: overview,
+    slivers: [
+      SliverToBoxAdapter(
+        child: CatalogShowcase(
+          key: ValueKey(identity),
+          header: heading,
+          compact: widget.compact,
+          slides: slides,
+        ),
+      ),
+      SliverList.builder(
+        itemCount: categories!.length,
+        itemBuilder: (_, i) => section(categories![i]),
+      ),
+      SliverToBoxAdapter(
+        child: SizedBox(
+          height: widget.compact
+              ? MediaQuery.paddingOf(context).bottom + 8
+              : 28,
+        ),
+      ),
+    ],
+  );
+
+  Widget results() => Padding(
+    padding: EdgeInsets.fromLTRB(
+      widget.compact ? 14 : 24,
+      widget.compact ? 2 : 14,
+      widget.compact ? 14 : 24,
+      0,
+    ),
+    child: Column(
+      children: [
+        Row(
+          children: [
+            IconButton(
+              tooltip: '全部分类',
+              onPressed: back,
+              icon: const Icon(LucideIcons.arrowLeft, size: 20),
+            ),
+            Expanded(
+              child: Text(
+                parent!['label'],
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-      );
-    }
-    if (categories!.isEmpty) return const Center(child: Text('该来源暂无分类'));
-    if (widget.compact) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (categories!.length > 1) ...[
-            SingleChildScrollView(
-              key: PageStorageKey((identity, 'categories')),
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                spacing: 6,
-                children: [
-                  for (final group in categories!)
-                    pill(group['label'], parent == group, () {
-                      if (parent != group) open(group, group);
-                    }),
+            ),
+            if (categories!.length > 1)
+              PopupMenuButton<int>(
+                tooltip: '切换分类',
+                icon: const Icon(LucideIcons.layoutGrid, size: 20),
+                popUpAnimationStyle: hgMenuMotion(context),
+                onSelected: (i) => open(categories![i], categories![i]),
+                itemBuilder: (_) => [
+                  for (final (i, group) in categories!.indexed)
+                    hgMenuItem(i, group['label'], selected: group == parent),
                 ],
               ),
-            ),
-            const SizedBox(height: 4),
           ],
+        ),
+        if (!widget.compact) const SizedBox(height: 12),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final compact = widget.compact;
+              final gap = compact ? 8.0 : 16.0;
+              final count = preferences.columns > 0
+                  ? preferences.columns
+                  : compact
+                  ? (box.maxWidth / 115).floor().clamp(3, 12)
+                  : ((box.maxWidth + gap) / 164).round().clamp(3, 12);
+              final width = math.min(220.0, (box.maxWidth + gap) / count - gap);
+              return Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: (width + gap) * count - gap,
+                  child: fullGrid(
+                    count,
+                    compact ? width * 1.4 + 30 : (width - 10) * 1.4 + 48,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (categories == null || categories!.isEmpty) {
+      return Column(
+        children: [
+          heading,
           Expanded(
-            child: LayoutBuilder(
-              builder: (_, box) {
-                final count = preferences.columns > 0
-                    ? preferences.columns
-                    : (box.maxWidth / 115).floor().clamp(3, 12);
-                final width = (box.maxWidth - 8 * (count - 1)) / count;
-                return fullGrid(count, width * 1.4 + 30);
-              },
+            child: Center(
+              child: error != null
+                  ? retry(
+                      error!,
+                      () => setState(() {
+                        error = null;
+                        readTree();
+                      }),
+                    )
+                  : categories == null
+                  ? const CircularProgressIndicator()
+                  : const Text('该来源暂无分类'),
             ),
           ),
         ],
       );
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              if (parent != null)
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: ink),
-                  onPressed: back,
-                  icon: const Icon(LucideIcons.arrowLeft, size: 17),
-                  label: const Text('全部分类'),
-                ),
-              Expanded(
-                child: Text(
-                  parent?['label'] ?? plugin.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                final count = preferences.columns > 0
-                    ? preferences.columns
-                    : ((box.maxWidth + 16) / 164).round().clamp(3, 12);
-                final width = math.min(220.0, (box.maxWidth + 16) / count - 16);
-                final height = (width - 10) * 1.4 + 48;
-                return Align(
-                  alignment: Alignment.topLeft,
-                  child: SizedBox(
-                    width: (width + 16) * count - 16,
-                    child: Stack(
-                      children: [
-                        Offstage(
-                          offstage: parent != null,
-                          child: CustomScrollView(
-                            controller: overview,
-                            slivers: [
-                              SliverToBoxAdapter(
-                                child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 12),
-                                  child: Wrap(
-                                    spacing: 7,
-                                    runSpacing: 7,
-                                    children: [
-                                      for (final group in categories!.take(
-                                        showAll ? categories!.length : 10,
-                                      ))
-                                        pill(
-                                          group['label'],
-                                          false,
-                                          () => open(group, group),
-                                        ),
-                                      if (categories!.length > 10)
-                                        TextButton.icon(
-                                          style: TextButton.styleFrom(
-                                            foregroundColor: ink,
-                                            minimumSize: const Size(0, 34),
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                          ),
-                                          onPressed: () => setState(
-                                            () => showAll = !showAll,
-                                          ),
-                                          icon: Icon(
-                                            showAll
-                                                ? LucideIcons.chevronUp
-                                                : LucideIcons.chevronDown,
-                                            size: 15,
-                                          ),
-                                          label: Text(
-                                            showAll
-                                                ? '收起'
-                                                : '全部 ${categories!.length} 个分类',
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              SliverFixedExtentList.builder(
-                                itemExtent: height + 80,
-                                itemCount: categories!.length,
-                                itemBuilder: (_, i) => section(
-                                  categories![i],
-                                  width,
-                                  height,
-                                  count,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (parent != null) fullGrid(count, height),
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+    final content = Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: parent != null,
+          child: TickerMode(enabled: parent == null, child: browse()),
+        ),
+        if (parent != null) results(),
+      ],
     );
+    if (widget.compact) return content;
+    return BrowseScroll(page: (identity, category?['id']), child: content);
   }
 }

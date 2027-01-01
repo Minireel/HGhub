@@ -12,6 +12,7 @@ import '../../preferences.dart';
 import '../../playback/session.dart';
 import 'plugin_center.dart';
 import 'catalog.dart';
+import 'live.dart';
 import 'search.dart';
 
 Future<Hpp> openPlaybackHost(String directory, String library) async {
@@ -156,12 +157,10 @@ class _WorkspaceState extends State<HppWorkspace> {
     final available =
         plugins
             ?.where(
-              (p) =>
-                  p.supports('media.getDetail') &&
-                  (catalog
-                      ? p.supports('catalog.getCategories') &&
-                            p.supports('catalog.list')
-                      : p.supports('search.search')),
+              (p) => catalog
+                  ? canBrowse(p)
+                  : p.supports('media.getDetail') &&
+                        p.supports('search.search'),
             )
             .toList() ??
         [];
@@ -323,8 +322,8 @@ class _WorkspaceState extends State<HppWorkspace> {
                     ),
                   )
                 : catalog
-                ? Catalog(
-                    key: widget.catalogKey,
+                ? SourceBrowser(
+                    catalogKey: widget.catalogKey,
                     host: widget.host,
                     plugin: current!,
                     play: widget.play,

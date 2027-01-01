@@ -8,8 +8,12 @@ import 'package:flutter/material.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 import 'media_results.dart';
+import 'subtitle_selector.dart';
 import '../../preferences.dart';
 import '../../playback/session.dart';
+import '../../playback/local_playback.dart';
+
+part 'source_switch.dart';
 
 class SourceSearch extends StatefulWidget {
   const SourceSearch({
@@ -531,6 +535,9 @@ class EpisodePicker extends StatefulWidget {
     this.resume,
     this.initial = "选集",
     this.playing,
+    this.playback,
+    this.origin,
+    this.onBack,
   });
   final Hpp hpp;
   final Plugin plugin;
@@ -538,12 +545,123 @@ class EpisodePicker extends StatefulWidget {
   final Json? resume;
   final String initial;
   final EpisodeKey? playing;
+  final LocalPlayback? playback;
+  final SourceSwitchOrigin? origin;
+  final VoidCallback? onBack;
   @override
   State<EpisodePicker> createState() => _EpisodesState();
 }
 
 class _EpisodesState extends State<EpisodePicker> {
   late String tab = widget.initial;
+  List<Plugin> alternatives = [];
+  bool switching = false;
+
+  Future<void> findAlternatives() async {
+    if (widget.origin != null) return;
+    try {
+      final plugins = await hpp.list();
+      if (!mounted) return;
+      final available = plugins
+          .where(
+            (p) =>
+                p.id != source &&
+                (preferences.complete || p.meta['mature'] != true) &&
+                p.supports('media.getDetail') &&
+                p.supports('media.resolvePlayback'),
+          )
+          .toList();
+      final linked = available.any((p) => !p.supports('search.search'))
+          ? (await hpp.linkedSources(
+              source,
+              widget.item['id'],
+            )).map((e) => e['pluginId']).toSet()
+          : const <String>{};
+      if (mounted) {
+        setState(
+          () => alternatives = available
+              .where(
+                (p) => p.supports('search.search') || linked.contains(p.id),
+              )
+              .toList(),
+        );
+      }
+    } on PluginFailure catch (e) {
+      if (mounted) setState(() => error = e.toString());
+    }
+  }
+
+  SourceSwitchOrigin origin(Json item) {
+    final current = widget.playback?.session;
+    final lists =
+        (current?.item['playlists'] ?? item['playlists'] ?? []) as List;
+    final list = lists
+        .where((p) => p['id'] == widget.playing?.playlist)
+        .firstOrNull;
+    final Json? row = (list?['episodes'] as List?)
+        ?.where((e) => e['id'] == widget.playing?.episode)
+        .firstOrNull;
+    return (
+      plugin: widget.plugin,
+      item: item,
+      episode: row,
+      position: widget.playback?.player.state.position ?? Duration.zero,
+    );
+  }
+
+  Future<bool?> confirmSwitch(
+    Json episode,
+    Json? prior,
+    SourceSwitchOrigin from,
+  ) {
+    var carry = false;
+    final sec = from.position.inSeconds;
+    return showHGDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, update) => HGDialog(
+          title: Text('换到 ${widget.plugin.name}？'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                [
+                  detail!['title'],
+                  detail!['year'],
+                  playlist['label'],
+                  if (episode['season'] != null) '第 ${episode['season']} 季',
+                  episode['label'] ?? episode['index'],
+                ].nonNulls.join(' · '),
+              ),
+              if (prior != null)
+                const Text('使用该来源已有的观看记录')
+              else if (sec > 0)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: carry,
+                  title: Text(
+                    '沿用当前进度 ${sec ~/ 60}:${(sec % 60).toString().padLeft(2, '0')}',
+                  ),
+                  onChanged: (v) => update(() => carry = v!),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, carry),
+              child: const Text('确认换源并播放'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   String? request, error;
   Json? detail, choices;
   int index = 0;
@@ -556,6 +674,7 @@ class _EpisodesState extends State<EpisodePicker> {
   @override
   void initState() {
     super.initState();
+    findAlternatives();
     load();
   }
 
@@ -583,6 +702,9 @@ class _EpisodesState extends State<EpisodePicker> {
           (p) => p['id'] == widget.playing?.playlist,
         );
         if (active >= 0) index = active;
+        if (matchEpisode(widget.origin?.episode, lists) case final match?) {
+          index = match.$1;
+        }
         if (widget.resume case final previous?) {
           final i = lists.indexWhere((p) => p['id'] == previous['playlistId']);
           if (i >= 0) {
@@ -622,18 +744,47 @@ class _EpisodesState extends State<EpisodePicker> {
           playlist['id'],
           episode['id'],
         );
-        final prior = await h.progress(key);
-        if (request != id) return;
-        final media = await h.prepare(
-          key,
-          id,
-          stream: stream,
-          resolver: resolver,
-          host: choices?['resolverRoute']?['host'],
-        );
+        var prior = await h.progress(key);
+        if (request != id || !mounted) return;
+        final from = widget.origin;
+        if (from != null) {
+          final carry = await confirmSwitch(episode, prior, from);
+          if (carry == null || request != id || !mounted) return;
+          if (carry) {
+            prior = {'positionSec': from.position.inMilliseconds / 1000};
+          }
+        }
+        final warm = stream == null && resolver == null
+            ? await widget.playback?.session?.takePrepared(key)
+            : null;
+        if (request != id || !mounted) {
+          if (warm != null) await h.release(warm['sessionId']);
+          return;
+        }
+        final media =
+            warm ??
+            await h.prepare(
+              key,
+              id,
+              stream: stream,
+              resolver: resolver,
+              host: choices?['resolverRoute']?['host'],
+            );
         if (request != id || !mounted) {
           await h.release(media['sessionId']);
           return;
+        }
+        if (from != null) {
+          try {
+            await h.linkSources(from.plugin.id, from.item, source, detail!);
+          } catch (_) {
+            await h.release(media['sessionId']);
+            rethrow;
+          }
+          if (request != id || !mounted) {
+            await h.release(media['sessionId']);
+            return;
+          }
         }
         final label = episode['label'] ?? episode['index'];
         final session = PlaybackSession(
@@ -667,6 +818,18 @@ class _EpisodesState extends State<EpisodePicker> {
       (seasons[e['season']] ??= []).add(e);
     }
     final item = detail ?? widget.item;
+    if (switching) {
+      return _SourceSwitcher(
+        hpp,
+        origin(item),
+        alternatives,
+        () => setState(() => switching = false),
+      );
+    }
+    final matched = detail == null
+        ? null
+        : matchEpisode(widget.origin?.episode, lists);
+    final playback = widget.playback;
     final tabs = [
       '详情',
       if (widget.plugin.supports('comments.list')) '评论',
@@ -684,6 +847,12 @@ class _EpisodesState extends State<EpisodePicker> {
       children: [
         Row(
           children: [
+            if (widget.onBack != null)
+              IconButton(
+                tooltip: '返回候选',
+                onPressed: busy ? null : widget.onBack,
+                icon: const Icon(LucideIcons.chevronLeft),
+              ),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -710,6 +879,11 @@ class _EpisodesState extends State<EpisodePicker> {
                 ],
               ),
             ),
+            if (alternatives.isNotEmpty)
+              TextButton(
+                onPressed: busy ? null : () => setState(() => switching = true),
+                child: const Text('换源'),
+              ),
             const SizedBox(width: 12),
             IconButton.filledTonal(
               style: IconButton.styleFrom(
@@ -732,12 +906,16 @@ class _EpisodesState extends State<EpisodePicker> {
                   plugin: source,
                   media: item['id'],
                   episode: widget.playing?.episode,
+                  canSend: widget.plugin.supports('comments.send'),
+                  canLike: widget.plugin.supports('comments.like'),
                 )
               : tab == '详情'
               ? ListView(
                   shrinkWrap: true,
                   padding: EdgeInsets.zero,
                   children: [
+                    if (playback != null && playback.subtitles.isNotEmpty)
+                      SubtitleSelector(playback),
                     if (meta.isNotEmpty) ...[
                       Text(
                         meta,
@@ -837,6 +1015,22 @@ class _EpisodesState extends State<EpisodePicker> {
                           ),
                       ],
                       if (detail != null) ...[
+                        if (widget.origin != null)
+                          if (matched == null)
+                            const Text('请选择目标分集')
+                          else
+                            TextButton.icon(
+                              icon: const Icon(LucideIcons.play, size: 16),
+                              label: Text(
+                                "匹配分集 · ${matched.$2['label'] ?? matched.$2['index']}",
+                              ),
+                              onPressed: busy
+                                  ? null
+                                  : () {
+                                      index = matched.$1;
+                                      load(episode: matched.$2);
+                                    },
+                            ),
                         if (lists.length > 1)
                           DropdownButton<int>(
                             borderRadius: BorderRadius.circular(18),
@@ -984,99 +1178,410 @@ class _Comments extends StatefulWidget {
     required this.host,
     required this.plugin,
     required this.media,
+    required this.canSend,
+    required this.canLike,
     this.episode,
   });
   final Hpp host;
   final String plugin, media;
+  final bool canSend, canLike;
   final String? episode;
   @override
   State<_Comments> createState() => _CommentsState();
 }
 
 class _CommentsState extends State<_Comments> {
+  String scope = '作品评论';
+
+  @override
+  Widget build(BuildContext context) {
+    final target = <String, dynamic>{
+      'kind': 'media',
+      'mediaId': widget.media,
+      if (scope == '当前分集' && widget.episode != null)
+        'episodeId': widget.episode,
+    };
+    return Column(
+      children: [
+        if (widget.episode != null) ...[
+          HGSegments(
+            const ['作品评论', '当前分集'],
+            scope,
+            (value) => setState(() => scope = value),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Expanded(
+          child: _CommentList(
+            key: ValueKey(scope),
+            host: widget.host,
+            plugin: widget.plugin,
+            target: target,
+            canSend: widget.canSend,
+            canLike: widget.canLike,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CommentList extends StatefulWidget {
+  const _CommentList({
+    super.key,
+    required this.host,
+    required this.plugin,
+    required this.target,
+    required this.canSend,
+    required this.canLike,
+  });
+  final Hpp host;
+  final String plugin;
+  final Json target;
+  final bool canSend, canLike;
+
+  @override
+  State<_CommentList> createState() => _CommentListState();
+}
+
+class _CommentListState extends State<_CommentList> {
   final rows = <String, Json>{};
   final cursors = <String>{};
-  String? request, cursor, error;
+  final requests = <String>{};
+  final liking = <String>{};
+  final composer = TextEditingController();
+  String? cursor, error;
+  bool loading = false, sending = false;
+  late bool canSend, canLike;
+  final expandedReplies = <String>{};
+
   @override
   void initState() {
     super.initState();
+    canSend = widget.canSend;
+    canLike = widget.canLike;
     load();
   }
 
   @override
   void dispose() {
-    if (request case final id?) widget.host.cancel(id);
+    for (final id in requests) {
+      widget.host.cancel(id);
+    }
+    composer.dispose();
     super.dispose();
   }
 
-  Future<void> load() async {
+  Future<void> load({bool reset = false}) async {
+    if (loading) return;
+    if (reset) {
+      cursor = null;
+      cursors.clear();
+      rows.clear();
+    }
+    final currentCursor = cursor;
+    if (currentCursor != null && cursors.contains(currentCursor)) return;
     final id = widget.host.requestId();
+    requests.add(id);
     setState(() {
-      request = id;
+      loading = true;
       error = null;
     });
     try {
-      final page = await widget.host.comments(
+      final page = await widget.host.commentPage(
         widget.plugin,
-        widget.media,
+        widget.target,
         id,
-        episode: widget.episode,
-        cursor: cursor,
+        cursor: currentCursor,
       );
       if (!mounted) return;
-      for (final row in page['items']) {
+      for (final row in (page['items'] as List).cast<Json>()) {
         rows[row['id']] = row;
       }
-      cursor = page['next'];
-      if (cursor != null && !cursors.add(cursor!)) cursor = null;
+      if (currentCursor != null) cursors.add(currentCursor);
+      final next = page['next'] as String?;
+      cursor = next != null && cursors.contains(next) ? null : next;
     } catch (e) {
-      error = e.toString();
+      if (mounted) {
+        if (e is PluginFailure && e.code == 'UNSUPPORTED') {
+          canSend = false;
+          canLike = false;
+          cursor = null;
+          error = '此来源不支持该类评论';
+        } else {
+          error = e.toString();
+        }
+      }
     } finally {
-      if (mounted) setState(() => request = null);
+      requests.remove(id);
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> send() async {
+    final text = composer.text.trim();
+    if (sending || text.isEmpty || !canSend) return;
+    final id = widget.host.requestId();
+    requests.add(id);
+    setState(() {
+      sending = true;
+      error = null;
+    });
+    try {
+      final comment = await widget.host.sendComment(
+        widget.plugin,
+        widget.target,
+        text,
+        id,
+      );
+      if (!mounted) return;
+      composer.clear();
+      if (comment case final Json row) {
+        rows.putIfAbsent(row['id'], () => row);
+      } else {
+        await load(reset: true);
+      }
+    } catch (e) {
+      if (mounted) {
+        if (e is PluginFailure && e.code == 'UNSUPPORTED') {
+          canSend = false;
+          error = '此来源不支持发送评论';
+        } else {
+          error = e.toString();
+        }
+      }
+    } finally {
+      requests.remove(id);
+      if (mounted) setState(() => sending = false);
+    }
+  }
+
+  Future<void> toggleLike(Json row) async {
+    if (liking.contains(row['id'])) return;
+    final value = row['liked'] != true;
+    final previousLikes = row['likes'] as int?;
+    final id = widget.host.requestId();
+    requests.add(id);
+    liking.add(row['id']);
+    setState(() {
+      row['liked'] = value;
+      if (previousLikes != null) {
+        row['likes'] = (previousLikes + (value ? 1 : -1)).clamp(0, 1 << 30);
+      }
+    });
+    try {
+      await widget.host.likeComment(widget.plugin, row['id'], value, id);
+    } catch (e) {
+      if (mounted) {
+        if (e is PluginFailure && e.code == 'UNSUPPORTED') {
+          canLike = false;
+        } else {
+          row['liked'] = !value;
+          if (previousLikes != null) row['likes'] = previousLikes;
+          error = e.toString();
+        }
+      }
+    } finally {
+      requests.remove(id);
+      liking.remove(row['id']);
+      if (mounted) setState(() {});
     }
   }
 
   @override
-  Widget build(BuildContext context) => ListView(
-    shrinkWrap: true,
-    padding: EdgeInsets.zero,
-    children: [
-      for (final row in rows.values)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final isReplies = widget.target['kind'] == 'replies';
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
             children: [
-              Text(
-                row['author']['name'],
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 6),
-              SelectableText(row['text'], style: const TextStyle(height: 1.5)),
-              for (final r in row['replies'] ?? [])
+              for (final row in rows.values)
                 Padding(
-                  padding: const EdgeInsets.only(top: 6, left: 12),
-                  child: Text(
-                    "${r['author']['name']}  ${r['text']}",
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(16),
                     ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  row['author']['name'],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              if (row['pinned'] == true)
+                                const Text(
+                                  '置顶',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              if (row['createdAt'] case final int time)
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 8),
+                                  child: Text(
+                                    MaterialLocalizations.of(
+                                      context,
+                                    ).formatShortDate(
+                                      DateTime.fromMillisecondsSinceEpoch(time),
+                                    ),
+                                    style: TextStyle(
+                                      color: colors.onSurfaceVariant,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          SelectableText(
+                            row['text'],
+                            style: const TextStyle(height: 1.45),
+                          ),
+                          Wrap(
+                            spacing: 4,
+                            children: [
+                              if (canLike)
+                                TextButton.icon(
+                                  onPressed: liking.contains(row['id'])
+                                      ? null
+                                      : () => toggleLike(row),
+                                  icon: Icon(
+                                    row['liked'] == true
+                                        ? LucideIcons.heartOff
+                                        : LucideIcons.heart,
+                                    size: 16,
+                                  ),
+                                  label: Text('${row['likes'] ?? '点赞'}'),
+                                ),
+                              if (!isReplies)
+                                TextButton.icon(
+                                  onPressed: () => setState(() {
+                                    if (!expandedReplies.add(row['id'])) {
+                                      expandedReplies.remove(row['id']);
+                                    }
+                                  }),
+                                  icon: const Icon(
+                                    LucideIcons.messageCircle,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    expandedReplies.contains(row['id'])
+                                        ? '收起回复'
+                                        : '回复 ${row['replyCount'] ?? ''}',
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (expandedReplies.contains(row['id']))
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxHeight: 240,
+                                ),
+                                child: _CommentList(
+                                  key: ValueKey('replies-${row['id']}'),
+                                  host: widget.host,
+                                  plugin: widget.plugin,
+                                  target: {
+                                    'kind': 'replies',
+                                    'commentId': row['id'],
+                                  },
+                                  canSend: widget.canSend,
+                                  canLike: widget.canLike,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              if (loading && rows.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (error != null && rows.isEmpty)
+                Center(
+                  child: TextButton(
+                    onPressed: () => load(),
+                    child: Text('$error · 重试'),
+                  ),
+                )
+              else if (rows.isEmpty && !loading)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 20),
+                  child: Center(child: Text('暂无评论')),
+                ),
+              if (error != null && rows.isNotEmpty)
+                Text(error!, style: TextStyle(color: colors.error)),
+              if (cursor != null)
+                Center(
+                  child: TextButton(
+                    onPressed: loading ? null : () => load(),
+                    child: Text(loading ? '正在加载…' : '加载更多'),
                   ),
                 ),
             ],
           ),
         ),
-      if (request != null)
-        const LinearProgressIndicator()
-      else if (error != null)
-        TextButton(onPressed: load, child: Text('$error · 重试'))
-      else if (cursor != null)
-        TextButton(onPressed: load, child: const Text('加载更多评论'))
-      else if (rows.isEmpty)
-        const Center(child: Text('暂无评论')),
-    ],
-  );
+        if (canSend)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: composer,
+                    minLines: 1,
+                    maxLines: 4,
+                    maxLength: 5000,
+                    enabled: !sending,
+                    decoration: InputDecoration(
+                      hintText: isReplies ? '写下回复' : '写下评论',
+                      counterText: '',
+                      filled: true,
+                      fillColor: colors.surfaceContainerLow,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                    onSubmitted: (_) => send(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
+                  tooltip: isReplies ? '发送回复' : '发送评论',
+                  onPressed: sending ? null : send,
+                  icon: sending
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(LucideIcons.send),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 }

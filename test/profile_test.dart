@@ -196,10 +196,12 @@ void main() {
       expect(find.text('1 部收藏  ·  1 条历史'), findsOneWidget);
       expect(find.text('严格安全模式'), findsOneWidget);
       expect(find.text('启动后打开'), findsOneWidget);
+      expect(find.text('预加载下一集'), findsOneWidget);
       expect(find.text('离线缓存'), findsNothing);
       Future<void> tap(String text) async {
         final target = find.text(text).last;
         await t.ensureVisible(target);
+        await t.pumpAndSettle();
         await t.tap(target);
         await t.pumpAndSettle();
       }

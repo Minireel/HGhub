@@ -18,6 +18,7 @@ class PluginCenter extends StatelessWidget {
     required this.rail,
     required this.toggle,
     this.compact = false,
+    this.onBack,
   });
   final Hpp hpp;
   final List<Plugin> plugins;
@@ -25,6 +26,7 @@ class PluginCenter extends StatelessWidget {
   final ValueChanged<List<Plugin>> reorder;
   final double rail;
   final bool compact;
+  final VoidCallback? onBack;
   final VoidCallback toggle;
   @override
   Widget build(BuildContext context) {
@@ -1385,6 +1387,12 @@ class _CenterState extends State<_Center> {
           children: [
             Row(
               children: [
+                if (compactList && config.onBack != null && marked.isEmpty)
+                  IconButton(
+                    tooltip: '返回',
+                    onPressed: config.onBack,
+                    icon: const Icon(LucideIcons.chevronLeft),
+                  ),
                 if (config.compact && !compactList)
                   IconButton(
                     tooltip: '返回插件列表',
@@ -1396,7 +1404,9 @@ class _CenterState extends State<_Center> {
                   ),
                 Expanded(
                   child: title(
-                    marked.isEmpty ? '插件中心' : '已选 ${marked.length} 项',
+                    marked.isEmpty
+                        ? (config.compact ? '插件管理' : '插件中心')
+                        : '已选 ${marked.length} 项',
                     config.compact ? 23 : 20,
                   ),
                 ),

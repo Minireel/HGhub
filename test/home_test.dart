@@ -9,6 +9,9 @@ import 'package:hghub/preferences.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 class _Host extends Fake implements Hpp {
+  Json? sentTarget;
+  Json? likedComment;
+  Json? sent;
   @override
   Future<Json> detail(String id, String media, String request) async => {
     'id': media,
@@ -39,6 +42,47 @@ class _Host extends Fake implements Hpp {
       },
     ],
   };
+  @override
+  Future<Json> commentPage(
+    String id,
+    Json target,
+    String request, {
+    String? cursor,
+  }) async => {
+    'items': [
+      {
+        'id': 'c',
+        'author': {'name': '观众'},
+        'text': '测试评论',
+      },
+    ],
+  };
+  @override
+  Future<Json?> sendComment(
+    String id,
+    Json target,
+    String text,
+    String request,
+  ) async {
+    sentTarget = target;
+    sent = {'text': text};
+    return {
+      'id': 'mine',
+      'author': {'name': '我'},
+      'text': text,
+    };
+  }
+
+  @override
+  Future<void> likeComment(
+    String id,
+    String commentId,
+    bool on,
+    String request,
+  ) async {
+    likedComment = {'commentId': commentId, 'on': on};
+  }
+
   final updates = Completer<Json>();
   @override
   Future<Json> startupUpdates() => updates.future;
@@ -151,7 +195,7 @@ void main() {
     final host = _Host();
     final plugin = Plugin({
       'meta': {'id': 'demo', 'name': '来源'},
-      'methods': ['comments.list'],
+      'methods': ['comments.list', 'comments.send', 'comments.like'],
       'enabled': true,
       'status': 'ready',
     });
@@ -185,6 +229,14 @@ void main() {
     await tester.tap(find.text('评论'));
     await tester.pumpAndSettle();
     expect(find.text('测试评论'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '新增评论');
+    await tester.tap(find.byTooltip('发送评论'));
+    await tester.pumpAndSettle();
+    expect(find.text('新增评论'), findsOneWidget);
+    expect(host.sentTarget, {'kind': 'media', 'mediaId': 'm'});
+    await tester.tap(find.widgetWithText(TextButton, '点赞').first);
+    await tester.pumpAndSettle();
+    expect(host.likedComment, {'commentId': 'c', 'on': true});
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.byType(EpisodePicker), findsNothing);

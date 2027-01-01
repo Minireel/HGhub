@@ -169,6 +169,7 @@ class _MobilePlayerState extends State<MobilePlayer> {
           plugin: source,
           item: session.item,
           playing: session.key,
+          playback: playback,
         ),
       );
       if (next == null) return;

@@ -14,7 +14,6 @@ const _films = [
   '海风列车',
   '落日海岸',
 ];
-const _tabs = ['首页', '分类', '插件', '我的'];
 const _providers = ['南风影院', '云帆', '星河', '月光', '森林放映室', '山海', '青空'];
 const _train = Size(1263, 1246);
 Widget _poster(int i) => i < 9
@@ -99,10 +98,7 @@ class _MobilePreviewState extends State<MobilePreview> {
     if (mounted) profileKey.currentState?.reload();
   }
 
-  int tab = const [0, 1, 1, 2, 3][preferences.start],
-      source = 0,
-      genre = 0,
-      filter = 0;
+  int tab = const [0, 1, 1, 2, 3][preferences.start], source = 0, filter = 0;
   bool clean = false;
   bool homeFull = false;
   bool searching = preferences.start == 2,
@@ -154,11 +150,17 @@ class _MobilePreviewState extends State<MobilePreview> {
     if (!searching && tab == 1 && (catalogKey.currentState?.back() ?? false)) {
       return;
     }
-    if (tab == 3 && (profileKey.currentState?.back() ?? false)) return;
+    if (!searching && tab == 3 && (profileKey.currentState?.back() ?? false)) {
+      return;
+    }
     if (searching || findPlugin) {
       go(tab);
     } else {
-      if (history.isNotEmpty) go(history.removeLast(), returning: true);
+      if (history.isNotEmpty) {
+        go(history.removeLast(), returning: true);
+      } else if (tab != 0) {
+        go(tab == 2 ? 3 : 0, returning: true);
+      }
     }
   }
 
@@ -168,13 +170,15 @@ class _MobilePreviewState extends State<MobilePreview> {
     final safe = MediaQuery.viewPaddingOf(context);
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final light = home || dark;
+    final showDock =
+        keyboard == 0 &&
+        !searching &&
+        tab != 2 &&
+        !(home && (clean || homeFull));
+    final keepBehindSearch = searching && (tab == 1 || tab == 3);
     return PopScope(
       canPop:
-          history.isEmpty &&
-          !searching &&
-          !homeFull &&
-          !findPlugin &&
-          !(connected && (tab == 1 || tab == 3)),
+          history.isEmpty && !searching && !homeFull && !findPlugin && tab == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) back();
       },
@@ -190,81 +194,51 @@ class _MobilePreviewState extends State<MobilePreview> {
             ),
         child: Material(
           color: home ? Colors.black : bg,
-          child: prism.LiquidGlassHost(
-            enabled: true,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Positioned.fill(
-                  bottom:
-                      home &&
-                          !clean &&
-                          (!connected || (!homeFull && keyboard == 0))
-                      ? safe.bottom + 48
-                      : keyboard,
-                  child: AnimatedSwitcher(
-                    transitionBuilder: (child, animation) => SlideTransition(
-                      position:
-                          Tween(
-                            begin: const Offset(0, .06),
-                            end: Offset.zero,
-                          ).animate(
-                            CurvedAnimation(
-                              parent: animation,
-                              curve: Curves.easeOutCubic,
-                            ),
-                          ),
-                      child: child,
-                    ),
-                    duration: Duration(milliseconds: connected ? 0 : 260),
-                    child: KeyedSubtree(
-                      key: PageStorageKey((tab, searching)),
-                      child: connected
-                          ? livePage(home)
-                          : home
-                          ? PageView.builder(
-                              scrollDirection: Axis.vertical,
-                              itemCount: _films.length,
-                              onPageChanged: (_) =>
-                                  setState(() => clean = false),
-                              itemBuilder: (_, i) => MobilePlayer(
-                                index: i,
-                                onMore: () => play(i),
-                                onSearch: openSearch,
-                                onClean: (v) => setState(() => clean = v),
-                              ),
-                            )
-                          : SafeArea(
-                              bottom: false,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                ),
-                                child: switch (tab) {
-                                  0 || 1 => catalog(),
-                                  2 => plugins(),
-                                  _ => library(),
-                                },
-                              ),
-                            ),
+          child: BrowseScroll(
+            enabled: showDock && !home,
+            page: (tab, catalogPlugin?.id),
+            dock: (top) => !showDock
+                ? const SizedBox.shrink()
+                : SafeArea(
+                    top: false,
+                    child: _MobileDock(
+                      tab: tab,
+                      select: go,
+                      search: openSearch,
+                      toTop: top,
                     ),
                   ),
-                ),
-                if (keyboard == 0 &&
-                    !searching &&
-                    !(home && (clean || homeFull)))
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: safe.bottom,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 520),
-                        child: dock(),
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: home && showDock ? safe.bottom + 48 : keyboard,
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (!searching || keepBehindSearch)
+                    Offstage(
+                      offstage: searching,
+                      child: TickerMode(
+                        enabled: !searching,
+                        child: KeyedSubtree(
+                          key: PageStorageKey(tab),
+                          child: connected ? livePage(home) : previewPage(home),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                  if (searching)
+                    connected
+                        ? livePage(false, showSearch: true)
+                        : SafeArea(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              child: searchPreview(),
+                            ),
+                          ),
+                ],
+              ),
             ),
           ),
         ),
@@ -272,7 +246,31 @@ class _MobilePreviewState extends State<MobilePreview> {
     );
   }
 
-  Widget livePage(bool home) {
+  Widget previewPage(bool home) => home
+      ? PageView.builder(
+          scrollDirection: Axis.vertical,
+          itemCount: _films.length,
+          onPageChanged: (_) => setState(() => clean = false),
+          itemBuilder: (_, i) => MobilePlayer(
+            index: i,
+            onMore: () => play(i),
+            onSearch: openSearch,
+            onClean: (v) => setState(() => clean = v),
+          ),
+        )
+      : SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: tab == 1 ? 0 : 14),
+            child: switch (tab) {
+              2 => plugins(),
+              3 => library(),
+              _ => catalog(),
+            },
+          ),
+        );
+
+  Widget livePage(bool home, {bool showSearch = false}) {
     final ready = host;
     if (ready == null) {
       return Center(
@@ -308,7 +306,7 @@ class _MobilePreviewState extends State<MobilePreview> {
         onClean: (value) => setState(() => clean = value),
       );
     }
-    if (searching) {
+    if (showSearch) {
       return SafeArea(
         bottom: false,
         child: SourceSearch(
@@ -326,27 +324,23 @@ class _MobilePreviewState extends State<MobilePreview> {
         ),
       );
     }
-    final catalogs = visible
-        .where(
-          (p) =>
-              p.supports('catalog.getCategories') && p.supports('catalog.list'),
-        )
-        .toList();
+    final catalogs = visible.where(canBrowse).toList();
     final selected =
         catalogs.where((p) => p.id == catalogPlugin?.id).firstOrNull ??
         catalogs.firstOrNull;
     final media = MediaQuery.of(context);
     final dockInset = media.viewInsets.bottom == 0
-        ? media.viewPadding.bottom + 80
+        ? media.viewPadding.bottom + (tab == 2 ? 0 : 80)
         : 0.0;
     return MediaQuery(
       data: media.copyWith(padding: media.padding.copyWith(bottom: dockInset)),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: EdgeInsets.symmetric(horizontal: tab == 1 ? 0 : 14),
           child: switch (tab) {
             2 => PluginCenter(
+              onBack: back,
               compact: true,
               hpp: ready,
               plugins: visible,
@@ -374,175 +368,41 @@ class _MobilePreviewState extends State<MobilePreview> {
               playing: false,
               manage: () => go(2),
             ),
-            _ => Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: selected == null
-                          ? const Text(
-                              '分类',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            )
-                          : tabs(
-                              catalogs.map((p) => p.name).toList(),
-                              catalogs.indexOf(selected),
-                              (index) => setState(
-                                () => catalogPlugin = catalogs[index],
-                              ),
-                              16,
+            _ =>
+              selected == null
+                  ? Column(
+                      children: [
+                        const CatalogHeader(),
+                        Expanded(
+                          child: Center(
+                            child: TextButton.icon(
+                              onPressed: () => go(2),
+                              icon: const Icon(LucideIcons.puzzle, size: 18),
+                              label: const Text('前往插件管理，添加分类来源'),
                             ),
-                    ),
-                    IconButton(
-                      tooltip: '搜索',
-                      onPressed: openSearch,
-                      icon: const Icon(LucideIcons.search),
-                    ),
-                  ],
-                ),
-                Expanded(
-                  child: selected == null
-                      ? const Center(child: Text('暂无支持分类的片源'))
-                      : Catalog(
-                          key: catalogKey,
-                          host: ready,
-                          plugin: selected,
-                          play: watchSession,
-                          compact: true,
+                          ),
                         ),
-                ),
-              ],
-            ),
+                      ],
+                    )
+                  : SourceBrowser(
+                      catalogKey: catalogKey,
+                      host: ready,
+                      plugin: selected,
+                      play: watchSession,
+                      compact: true,
+                      header: CatalogHeader(
+                        names: [for (final p in catalogs) p.name],
+                        current: catalogs.indexOf(selected),
+                        select: (index) =>
+                            setState(() => catalogPlugin = catalogs[index]),
+                      ),
+                    ),
           },
         ),
       ),
     );
   }
 
-  Widget dock() => TweenAnimationBuilder<double>(
-    tween: Tween(end: tab == 0 ? 0 : 1),
-    duration: const Duration(milliseconds: 460),
-    curve: Curves.easeInOutCubicEmphasized,
-    builder: (context, t, _) {
-      final height = 48 + 20 * t;
-      return Padding(
-        padding: EdgeInsets.fromLTRB(6 + 5 * t, 0, 6 + 5 * t, 6 * t),
-        child: SizedBox(
-          height: height,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (t > 0)
-                prism.LiquidGlassFade(
-                  opacity: AlwaysStoppedAnimation(t),
-                  child: prism.LiquidGlass(
-                    style: prism.LiquidGlassStyle(
-                      tint: colors.surfaceContainer.withValues(
-                        alpha: dark ? .59 : .72,
-                      ),
-                      blur: 9,
-                      haze: .35,
-                      hazeBlur: 19,
-                      rim: .65,
-                      hairline: .2,
-                      refraction: 34,
-                      bevel: 14,
-                    ),
-                    borderRadius: BorderRadius.circular(20 + 12 * t),
-                    shadows: const [
-                      BoxShadow(
-                        color: Colors.black12,
-                        blurRadius: 16,
-                        offset: Offset(0, 4),
-                      ),
-                    ],
-                    child: const SizedBox.expand(),
-                  ),
-                ),
-              Padding(
-                padding: EdgeInsets.all(7 * t),
-                child: LayoutBuilder(
-                  builder: (context, c) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      AnimatedPositioned(
-                        duration: const Duration(milliseconds: 320),
-                        curve: Curves.easeOutCubic,
-                        left: c.maxWidth * tab / 4 + 3,
-                        right: c.maxWidth * (3 - tab) / 4 + 3,
-                        top: 0,
-                        bottom: 0,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: colors.primary.withValues(alpha: t),
-                            borderRadius: BorderRadius.circular(23),
-                          ),
-                        ),
-                      ),
-                      Row(
-                        children: [
-                          for (final (i, text) in _tabs.indexed)
-                            Expanded(
-                              child: Semantics(
-                                selected: i == tab,
-                                button: true,
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () => go(i),
-                                  child: Center(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        SizedBox(
-                                          height: preferences.tabIcons
-                                              ? 24 * t
-                                              : 0,
-                                          child: Transform.scale(
-                                            scale: preferences.tabIcons ? t : 0,
-                                            child: Icon(
-                                              nav[[0, 1, 3, 4][i]],
-                                              size: 20,
-                                              color:
-                                                  (i == tab
-                                                          ? colors.onPrimary
-                                                          : fg)
-                                                      .withValues(alpha: t),
-                                            ),
-                                          ),
-                                        ),
-                                        label(
-                                          text,
-                                          preferences.tabIcons
-                                              ? 16 - 5 * t
-                                              : 14,
-                                          bold: i == tab,
-                                          color: Color.lerp(
-                                            i == tab ? white : Colors.white70,
-                                            i == tab ? colors.onPrimary : fg,
-                                            t,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
-  );
   Widget tabs(
     List<String> names,
     int active,
@@ -603,144 +463,157 @@ class _MobilePreviewState extends State<MobilePreview> {
       ),
     ),
   );
-  Widget catalog() {
+  Widget searchPreview() {
     final list = [
       for (int n = 0; n < _films.length; n++) (n + source) % _films.length,
     ];
-    if (searching) {
-      return Column(
-        children: [
-          Row(
-            children: [
-              icon(LucideIcons.chevronLeft, back, '返回'),
-              Expanded(child: field(query, '搜索影片')),
-            ],
-          ),
-          gap,
-          Row(
-            children: [
-              label('搜索结果', 19, bold: true),
-              const Spacer(),
-              button(
-                Row(
-                  children: [
-                    label('来源 (${selected.length})  ', 14),
-                    const Icon(LucideIcons.slidersHorizontal, size: 19),
-                  ],
-                ),
-                chooseSources,
-                pad: 8,
-              ),
-            ],
-          ),
-          Expanded(
-            child: ListView(
-              children: [
-                if (selected.isEmpty)
-                  const Center(child: Text('请选择搜索来源'))
-                else if (!_films.any((s) => s.contains(query.text.trim())))
-                  const Center(child: Text('没有匹配的影片'))
-                else
-                  for (final i in list)
-                    if (_films[i].contains(query.text.trim()))
-                      button(
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          child: Row(
-                            children: [
-                              SizedBox(
-                                width: 102,
-                                height: 142,
-                                child: rounded(_poster(i)),
-                              ),
-                              gap,
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    label(_films[i], 18, bold: true),
-                                    label(
-                                      '电影  ·  ${selected.first}',
-                                      14,
-                                      color: muted,
-                                    ),
-                                    gap,
-                                    Text(
-                                      '一趟沿海而行的慢车，载着告别、重逢与未完成的夏天。',
-                                      style: TextStyle(color: muted),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        () => play(i),
-                      ),
-              ],
-            ),
-          ),
-        ],
-      );
-    }
     return Column(
       children: [
         Row(
           children: [
-            Expanded(
-              child: tabs(
-                _providers,
-                source,
-                (i) => setState(() => source = i),
-                17,
-                line: false,
-              ),
-            ),
-            icon(LucideIcons.search, openSearch, '搜索'),
+            icon(LucideIcons.chevronLeft, back, '返回'),
+            Expanded(child: field(query, '搜索影片')),
           ],
         ),
-        tabs(
-          ['全部', '电影', '剧集', '动漫', '综艺', '纪录片', '短剧'],
-          genre,
-          (i) => setState(() => genre = i),
-          15,
-        ),
-        const SizedBox(height: 10),
-        Expanded(
-          child: GridView.count(
-            padding: const EdgeInsets.only(bottom: 120),
-            crossAxisCount: math.max(
-              3,
-              MediaQuery.sizeOf(context).width ~/ 135,
+        gap,
+        Row(
+          children: [
+            label('搜索结果', 19, bold: true),
+            const Spacer(),
+            button(
+              Row(
+                children: [
+                  label('来源 (${selected.length})  ', 14),
+                  const Icon(LucideIcons.slidersHorizontal, size: 19),
+                ],
+              ),
+              chooseSources,
+              pad: 8,
             ),
-            childAspectRatio: .625,
-            crossAxisSpacing: 7,
-            mainAxisSpacing: 9,
+          ],
+        ),
+        Expanded(
+          child: ListView(
             children: [
-              for (final i in list)
-                if (genre == 0 || i % 6 == genre - 1)
-                  button(
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: rounded(
-                            SizedBox.expand(child: _poster(i)),
-                            r: 9,
-                          ),
+              if (selected.isEmpty)
+                const Center(child: Text('请选择搜索来源'))
+              else if (!_films.any((s) => s.contains(query.text.trim())))
+                const Center(child: Text('没有匹配的影片'))
+              else
+                for (final i in list)
+                  if (_films[i].contains(query.text.trim()))
+                    button(
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 102,
+                              height: 142,
+                              child: rounded(_poster(i)),
+                            ),
+                            gap,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  label(_films[i], 18, bold: true),
+                                  label(
+                                    '电影  ·  ${selected.first}',
+                                    14,
+                                    color: muted,
+                                  ),
+                                  gap,
+                                  Text(
+                                    '一趟沿海而行的慢车，载着告别、重逢与未完成的夏天。',
+                                    style: TextStyle(color: muted),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        label(_films[i], 14),
-                      ],
+                      ),
+                      () => play(i),
                     ),
-                    () => play(i),
-                  ),
             ],
           ),
         ),
       ],
     );
   }
+
+  Widget catalog() {
+    const genres = ['电影', '剧集', '动漫', '综艺', '纪录片', '短剧'];
+    return CustomScrollView(
+      key: PageStorageKey(('preview', source)),
+      slivers: [
+        SliverToBoxAdapter(
+          child: CatalogShowcase(
+            key: ValueKey(source),
+            compact: true,
+            header: CatalogHeader(
+              names: _providers,
+              current: source,
+              select: (value) => setState(() => source = value),
+            ),
+            slides: [
+              for (var i = 0; i < 5; i++)
+                CatalogSlide(
+                  title: _films[(i + source) % _films.length],
+                  image: AssetImage(
+                    'assets/${['coast', 'train', 'films', 'posters', 'prints'][i]}.png',
+                  ),
+                  artwork: i == 0
+                      ? art('train', 24, 127, 592, 761, board: _train)
+                      : _poster((i + source) % _films.length),
+                  open: () => play((i + source) % _films.length),
+                ),
+            ],
+          ),
+        ),
+        for (final (n, name) in genres.indexed)
+          SliverToBoxAdapter(
+            child: CatalogShelf(
+              compact: true,
+              title: name,
+              length: 6,
+              open: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (ctx) => Scaffold(
+                    backgroundColor: Theme.of(ctx).colorScheme.surface,
+                    appBar: AppBar(title: Text(name)),
+                    body: GridView.count(
+                      padding: const EdgeInsets.all(14),
+                      crossAxisCount: 3,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 16,
+                      childAspectRatio: .6,
+                      children: [
+                        for (var i = 0; i < _films.length; i++)
+                          previewCard((n * 3 + i + source) % _films.length),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              builder: (_, i) =>
+                  previewCard((n * 3 + i + source) % _films.length),
+            ),
+          ),
+        SliverToBoxAdapter(
+          child: SizedBox(height: MediaQuery.paddingOf(context).bottom + 80),
+        ),
+      ],
+    );
+  }
+
+  Widget previewCard(int i) => CatalogPoster(
+    title: _films[i],
+    caption: '${2026 - i % 6}',
+    image: _poster(i),
+    open: () => play(i),
+  );
 
   Future<void> chooseSources() async {
     final draft = {...selected};
@@ -899,7 +772,12 @@ class _MobilePreviewState extends State<MobilePreview> {
     return ListView(
       padding: const EdgeInsets.only(top: 12, bottom: 116),
       children: [
-        Align(alignment: Alignment.centerLeft, child: _logo(fg)),
+        Row(
+          children: [
+            icon(LucideIcons.chevronLeft, back, '返回'),
+            label('插件管理', 23, bold: true),
+          ],
+        ),
         const SizedBox(height: 10),
         Row(
           children: [
@@ -1036,6 +914,11 @@ class _MobilePreviewState extends State<MobilePreview> {
         ],
       ),
       gap,
+      _PluginEntry(
+        count: installed.difference(disabled).length,
+        onTap: () => go(2),
+      ),
+      gap,
       label('继续观看', 18, bold: true),
       const SizedBox(height: 10),
       button(
@@ -1149,13 +1032,6 @@ class _MobilePreviewState extends State<MobilePreview> {
             ],
           ),
         ),
-      ),
-      gap,
-      ListTile(
-        leading: const Icon(LucideIcons.puzzle),
-        title: label('插件管理', 16),
-        trailing: const Icon(LucideIcons.chevronRight),
-        onTap: () => go(2),
       ),
     ],
   );

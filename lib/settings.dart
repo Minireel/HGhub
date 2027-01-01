@@ -451,6 +451,11 @@ class _SettingsPageState extends State<SettingsPage> {
               (v) => preferences.set('autoNext', v),
             ),
             toggle(
+              '预加载下一集',
+              preferences.preload,
+              (v) => preferences.set('preload', v),
+            ),
+            toggle(
               '播放失败后尝试其他播放流',
               preferences.fallback,
               (v) => preferences.set('fallback', v),

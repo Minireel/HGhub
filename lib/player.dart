@@ -148,6 +148,7 @@ class _PlayerState extends State<Player> {
         item: session.item,
         initial: tab,
         playing: session.key,
+        playback: playback,
       ),
     );
     if (result == null) return;
@@ -664,11 +665,11 @@ class _PlayerState extends State<Player> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (widget.sourceName != null)
+                                if (plugin != null || widget.sourceName != null)
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 6),
                                     child: label(
-                                      widget.sourceName!,
+                                      plugin?.name ?? widget.sourceName!,
                                       15,
                                       color: Colors.white70,
                                     ),

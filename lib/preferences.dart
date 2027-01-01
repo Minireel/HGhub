@@ -31,6 +31,7 @@ class Preferences extends ChangeNotifier {
   bool get tabIcons => _data['icons'] ?? true;
   bool get autoplay => _data['autoplay'] ?? true;
   bool get autoNext => _data['autoNext'] ?? false;
+  bool get preload => _data['preload'] ?? true;
   bool get fallback => _data['fallback'] ?? false;
   bool get muteOnStartup => _data['mute'] ?? false;
   void set(String key, Object value) {
