@@ -4,7 +4,9 @@
 
 <h1 align="center">HGhub · Flutter</h1>
 
-![HGhub Launch](branding/HGhub-Launch-Shotcraft.gif)
+<p align="center">
+  <img src="branding/HGhub-Launch-Shotcraft.gif" alt="HGhub Launch" width="619" />
+</p>
 
 <p align="center">
   <a href="#开始使用">开始使用</a> ·
