@@ -7,6 +7,15 @@ import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
+// simctl --console forwards native logs but may omit Dart debugPrint.
+void report(String message) {
+  if (Platform.isIOS) {
+    File('${Directory.systemTemp.path}/hghub-smoke.log')
+        .writeAsStringSync('$message\n', mode: FileMode.append, flush: true);
+  }
+  debugPrint(message);
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const MaterialApp(home: Center(child: CircularProgressIndicator())));
@@ -37,7 +46,7 @@ Future<void> main() async {
     final media = await host.prepare(key, host.requestId());
     final uri = Uri.parse(media['url']);
     if (uri.host != '127.0.0.1') throw StateError('Expected loopback playback');
-    debugPrint('HPP prepared via loopback');
+    report('HPP prepared via loopback');
     final player = Player();
     final controller = VideoController(
       player,
@@ -51,12 +60,12 @@ Future<void> main() async {
         home: Video(controller: controller, controls: NoVideoControls),
       ),
     );
-    player.stream.error.listen((message) => debugPrint('Player: $message'));
+    player.stream.error.listen((message) => report('Player: $message'));
     await player.open(Media(uri.toString()));
     await controller.waitUntilFirstFrameRendered.timeout(
       const Duration(seconds: 45),
     );
-    debugPrint('HPP rendered first frame');
+    report('HPP rendered first frame');
     await player.seek(const Duration(seconds: 2));
     await player.stream.position
         .firstWhere((p) => p.inMilliseconds > 2300)
@@ -65,8 +74,8 @@ Future<void> main() async {
     await host.release(media['sessionId']);
     host.dispose();
     await root.delete(recursive: true);
-    debugPrint('HGHUB_SMOKE_OK');
+    report('HGHUB_SMOKE_OK');
   } catch (error, stack) {
-    debugPrint('HGHUB_SMOKE_FAIL $error\n$stack');
+    report('HGHUB_SMOKE_FAIL $error\n$stack');
   }
 }
