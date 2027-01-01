@@ -515,10 +515,11 @@ class _PluginToolsState extends State<PluginTools> {
                     }),
               child: const Text('复制'),
             ),
-            FilledButton(
-              onPressed: rows.isEmpty ? null : () => run(export),
-              child: const Text('导出'),
-            ),
+            if (!Platform.isIOS)
+              FilledButton(
+                onPressed: rows.isEmpty ? null : () => run(export),
+                child: const Text('导出'),
+              ),
           ] else if (user != null && widget.plugin.supports('auth.logout'))
             FilledButton(
               onPressed: () => run(logout),

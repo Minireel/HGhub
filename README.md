@@ -1,10 +1,20 @@
 # HGhub · Flutter
 
-`hghub-flutter` 分支的 Windows 和 Android 客户端预览。仓库根目录就是 Flutter 工程，在这里执行 `flutter pub get`。Tauri 版本保留在 `main` 分支。
+`hghub-flutter` 分支的 五平台客户端预览。仓库根目录就是 Flutter 工程，在这里执行 `flutter pub get`。Tauri 版本保留在 `main` 分支。
 
 [客户端架构](docs/architecture/README.md) · [HPP 接入](docs/architecture/hpp-flutter.md) · [播放器选型](docs/architecture/player.md)
 
 [开发指南](docs/DEVELOPMENT.md) · [HPP 协议](docs/plugin-protocol/README.md) · [项目声明](docs/PROJECT_POLICY.md) · [非商业许可证](LICENSE)
+
+## Linux / macOS / iOS
+
+使用 Flutter 3.47.7 和 Rust stable。在目标系统执行 `flutter pub get`。首次构建自动下载 media_kit 原生库，Cargo 按目标架构编译 HPP。
+
+- Linux x64 或 ARM64 使用对应架构的 GNU 工具链。在 Ubuntu 安装 `clang cmake ninja-build pkg-config libgtk-3-dev libepoxy-dev build-essential`，执行 `flutter build linux --release`。保留整个 bundle，运行其中的 `hghub`。可传 `--sample /绝对路径/sample.mp4` 验证本地播放，再按下方示例插件验证 HPP 播放。
+- macOS 安装 Xcode、CocoaPods，执行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 和 `flutter build macos --release`。
+- iOS 在 Mac 上执行 `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios` 和 `flutter build ios --release --no-codesign`。设备安装需另行签名。
+
+三端数据写入应用支持目录。桌面保留系统标题栏，F11 切换全屏。迷你窗和置顶仅 Windows 提供。
 
 ## Windows
 

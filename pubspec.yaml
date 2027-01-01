@@ -1,5 +1,5 @@
 name: hghub
-description: "HGhub Windows and Android UI preview"
+description: "HGhub Flutter client"
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -21,6 +21,7 @@ dependencies:
       path: media_kit_video
   hpp_flutter:
     path: packages/hpp_flutter
+  path_provider: ^2.1.5
   file_selector: ^1.0.3
   flutter_svg: ^2.6.0
   lucide_icons_flutter: ^4.0.5

@@ -430,7 +430,7 @@ class _LiveViewerState extends State<_LiveViewer> {
                                 color: Colors.white,
                               ),
                             ),
-                          if (Platform.isAndroid)
+                          if (Platform.isAndroid || Platform.isIOS)
                             IconButton(
                               tooltip: '切换方向',
                               onPressed: () => rotate(!rotated),

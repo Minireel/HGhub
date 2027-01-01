@@ -135,7 +135,14 @@ class _CenterState extends State<_Center> {
   Future<void> selectFiles() async {
     final files = await openFiles(
       acceptedTypeGroups: const [
-        XTypeGroup(label: 'HPP', extensions: ['js', 'json']),
+        XTypeGroup(
+          label: 'HPP',
+          extensions: ['js', 'json'],
+          uniformTypeIdentifiers: [
+            'com.netscape.javascript-source',
+            'public.json',
+          ],
+        ),
       ],
     );
     if (mounted && files.isNotEmpty) {

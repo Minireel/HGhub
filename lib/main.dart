@@ -18,6 +18,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:hpp_flutter/hpp_flutter.dart';
 
+import 'package:path_provider/path_provider.dart';
+
 import 'preferences.dart';
 import 'browse_scroll.dart';
 import 'features/hpp/catalog_showcase.dart';
@@ -53,37 +55,64 @@ const nav = [
 ];
 const titles = ['海岸慢车', '海岸灯塔', '海风列车', '雨中的车站', '深海归航', '落日海岸'];
 const sources = ['云帆', '月光', '森林放映室', '星河', '山海', '海盐剧场', '青空', '日落', '浮光'];
+bool get mobilePlatform => Platform.isAndroid || Platform.isIOS;
+bool get nativeTheme => Platform.isWindows || Platform.isAndroid;
+
+Future<String> dataDirectory() async {
+  if (Platform.isWindows) {
+    return '${Platform.environment['LOCALAPPDATA']!}/HGhubFlutter';
+  }
+  if (Platform.isAndroid) {
+    return (await window.invokeMethod<String>('dataDirectory'))!;
+  }
+  return (await getApplicationSupportDirectory()).path;
+}
+
+Future<Hpp> openAppHost(String directory) async {
+  if (Platform.isAndroid) {
+    return openPlaybackHost(
+      (await window.invokeMethod<String>('openHpp'))!,
+      'libhpp_flutter.so',
+    );
+  }
+  final bin = File(Platform.resolvedExecutable).parent.path;
+  final library = switch (Platform.operatingSystem) {
+    'windows' => '$bin/hpp_flutter.dll',
+    'linux' => '$bin/lib/libhpp_flutter.so',
+    'macos' => '$bin/../Frameworks/hpp_flutter.framework/hpp_flutter',
+    'ios' => '$bin/Frameworks/hpp_flutter.framework/hpp_flutter',
+    _ => throw UnsupportedError(Platform.operatingSystem),
+  };
+  return openPlaybackHost('$directory/hpp', library);
+}
+
 Future<void> main(List<String> arguments) async {
   File? sample;
-  if (Platform.isWindows &&
+  if (!mobilePlatform &&
       arguments.length == 2 &&
       arguments.first == '--sample') {
     sample = File(arguments.last).absolute;
   }
   WidgetsFlutterBinding.ensureInitialized();
   final (directory, dark, accent, signature) = await (
-    Platform.isAndroid
-        ? window.invokeMethod<String>('dataDirectory')
-        : Future.value('${Platform.environment['LOCALAPPDATA']}/HGhubFlutter'),
-    window.invokeMethod<bool>('readDark'),
-    window.invokeMethod<int>('accent'),
+    dataDirectory(),
+    nativeTheme
+        ? window.invokeMethod<bool>('readDark')
+        : Future.value(
+            WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+                Brightness.dark,
+          ),
+    nativeTheme ? window.invokeMethod<int>('accent') : Future<int?>.value(),
     Signature.load(),
   ).wait;
-  preferences.open(directory!);
+  preferences.open(directory);
   _systemSeed = accent;
   runApp(
     HubApp(
       dark: dark!,
       signature: signature,
       sample: sample,
-      openHost: Platform.isAndroid
-          ? () async => openPlaybackHost(
-              (await window.invokeMethod<String>('openHpp'))!,
-              'libhpp_flutter.so',
-            )
-          : Platform.isWindows
-          ? openWindowsHost
-          : null,
+      openHost: () => openAppHost(directory),
     ),
   );
 }
@@ -123,6 +152,7 @@ class _HubAppState extends State<HubApp> with WidgetsBindingObserver {
   }
 
   void syncTheme() {
+    if (!nativeTheme) return;
     final mode = Platform.isAndroid && preferences.theme == 'system'
         ? null
         : dark;
@@ -139,7 +169,7 @@ class _HubAppState extends State<HubApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) async {
-    if (state != AppLifecycleState.resumed) return;
+    if (!nativeTheme || state != AppLifecycleState.resumed) return;
     final value = await window.invokeMethod<int>('accent');
     if (mounted && value != _systemSeed) setState(() => _systemSeed = value);
   }
@@ -180,7 +210,7 @@ class _HubAppState extends State<HubApp> with WidgetsBindingObserver {
       ),
       home: Startup(
         signature: widget.signature,
-        child: Platform.isAndroid
+        child: mobilePlatform
             ? MobilePreview(toggle: toggle, openHost: widget.openHost)
             : Preview(
                 toggle: toggle,
@@ -283,6 +313,12 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    if (Platform.isMacOS || Platform.isLinux) {
+      window.setMethodCallHandler((call) async {
+        if (call.method == 'fullscreenChanged')
+          setState(() => full = call.arguments as bool);
+      });
+    }
     if (widget.openHost != null) {
       if (preferences.start != 0 && widget.sample == null) {
         page = last = preferences.start;
@@ -345,6 +381,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    if (Platform.isMacOS || Platform.isLinux) window.setMethodCallHandler(null);
     expand.dispose();
     super.dispose();
   }
@@ -369,7 +406,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
   void play(int i) => setState(() => movie = i);
   void fullscreen() {
     if (mini) toggleMini();
-    window.invokeMethod('fullscreen');
+    window.invokeMethod('fullscreen', !full);
     setState(() => full = !full);
   }
 
@@ -432,7 +469,9 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                           color: dark && preferences.pureBlack
                               ? Colors.black
                               : colors.surface.withValues(
-                                  alpha: dark ? .61 : .60,
+                                  alpha: Platform.isWindows
+                                      ? (dark ? .61 : .60)
+                                      : 1,
                                 ),
                         ),
                         for (final section in visited.where((i) => i != 0))
@@ -595,8 +634,10 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                               height: 50,
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
-                                onPanStart: (_) => window.invokeMethod('drag'),
-                                onDoubleTap: player
+                                onPanStart: Platform.isWindows
+                                    ? (_) => window.invokeMethod('drag')
+                                    : null,
+                                onDoubleTap: player || !Platform.isWindows
                                     ? null
                                     : () => window.invokeMethod('maximize'),
                                 child: Align(
@@ -617,7 +658,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                                 ),
                               ),
                             ),
-                          if (!player)
+                          if (Platform.isWindows && !player)
                             Positioned(
                               top: 0,
                               right: 0,
@@ -653,7 +694,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                   },
                 ),
               ),
-              if (!full) ...resizeEdges(),
+              if (Platform.isWindows && !full) ...resizeEdges(),
               if (!full && movie == null && session == null)
                 Positioned.fill(
                   child: _DesktopNavigation(page: page, expand: expand, go: go),

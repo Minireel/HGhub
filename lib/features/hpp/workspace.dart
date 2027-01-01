@@ -36,11 +36,6 @@ Future<Hpp> openPlaybackHost(String directory, String library) async {
   );
 }
 
-Future<Hpp> openWindowsHost() => openPlaybackHost(
-  '${Platform.environment['LOCALAPPDATA']!}\\HGhubFlutter\\hpp',
-  '${File(Platform.resolvedExecutable).parent.path}\\hpp_flutter.dll',
-);
-
 class HppWorkspace extends StatefulWidget {
   const HppWorkspace({
     super.key,
@@ -71,11 +66,9 @@ class _WorkspaceState extends State<HppWorkspace> {
   String? error;
   Set<String>? selected;
   List<String> order = [];
-  final prefs = File(
-    '${Platform.environment['LOCALAPPDATA']}\\HGhubFlutter\\sources.json',
-  );
-
   void save() {
+    final prefs = preferences.sourcesFile;
+    if (prefs == null) return;
     try {
       final next = File('${prefs.path}.tmp');
       next.writeAsStringSync(
@@ -118,7 +111,8 @@ class _WorkspaceState extends State<HppWorkspace> {
     try {
       final all = await widget.host.list();
       if (!mounted || ticket != generation) return;
-      if (prefs.existsSync()) {
+      final prefs = preferences.sourcesFile;
+      if (prefs != null && prefs.existsSync()) {
         final Json data = jsonDecode(prefs.readAsStringSync());
         order = (data['order'] as List).cast<String>();
         selected = (data['search'] as List?)?.cast<String>().toSet();

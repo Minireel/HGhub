@@ -63,7 +63,7 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 | 网络、代理和资源 | `ProxySettings.tsx` 和媒体会话 | 系统/自定义代理、严格策略、缓存、请求头与归属、Range | 设置、探测、会话代理 | 同左 | `lib/settings.dart`、`media_results.dart`、`rust/hpp/src/network*.rs`、`media.rs`。P1 验证带头图片、Cookie、代理切换、取消后迟到响应和 64 会话上限。 |
 | 设置与应用更新 | `ApplicationSettings.tsx` 比较版本及打开发布页 | 应用版本不属插件协议 | 可查主线正式发布标签 | 同左 | `lib/settings.dart:checkRelease` 只显示主线标签。P2 需独立确定 Flutter 渠道、比较版本、给出可用更新入口。与插件更新、内容追更分离。 |
 | 快捷键和原生交互 | 原客户端有桌面窗口及手机全屏适配 | 宿主职责 | Esc、F11、空格、M、F、左右快进退、首页上下键、迷你窗和置顶 | 系统返回、旋转、清屏、全屏上下滑切集 | `lib/main.dart`、`lib/home.dart`、`lib/player.dart`、`lib/mobile_player.dart`、`windows/runner/`、`android/app/src/main/`。P1 回归焦点、窗口恢复、系统栏、后台和真机手势。 |
-| 其他平台 | 主线另有平台构建 | 需各平台宿主、媒体声明和登录适配 | 不代验 | 不代验 | P3。`lib/main.dart` 只为 Windows 和 Android 创建真实宿主。Linux 交云设备验证，macOS/iOS 交 GitHub Actions。编译通过不能替代设备验收。 |
+| 其他平台 | 主线另有平台构建 | 需各平台宿主、媒体声明和登录适配 | 不代验 | 不代验 | 平台优先。`lib/main.dart` 已为五端创建真实宿主。Linux 交云设备验证，macOS/iOS 交 GitHub Actions。编译通过不能替代设备验收。 |
 
 ## HPP Core 逐层核对
 
@@ -120,7 +120,8 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 ### P2 高级能力与 P3 平台
 
 - [ ] P2 补解析器记忆、外部流确认、文章与文内媒体、独立信息流、Flutter 版本更新引导。
-- [ ] P3 Linux 适配交云设备验证。
+- [x] Linux、macOS、iOS 工程、HPP 打包及宿主入口接入。
+- [ ] Linux 云设备由外部测试者验证。
 - [ ] P3 macOS 适配交 GitHub Actions 验证。
 - [ ] P3 iOS 适配交 GitHub Actions 验证。
 

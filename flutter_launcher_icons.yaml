@@ -1,5 +1,10 @@
 flutter_launcher_icons:
   image_path: branding/HGhub-icon.png
+  ios: true
+  remove_alpha_ios: true
+  background_color_ios: "#000000"
+  macos:
+    generate: true
   android: true
   adaptive_icon_background: "#000000"
   adaptive_icon_foreground: branding/HGhub-icon.png

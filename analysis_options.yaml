@@ -5,3 +5,6 @@ analyzer:
     - build/**
     - windows/**
     - android/**
+    - ios/**
+    - macos/**
+    - linux/**

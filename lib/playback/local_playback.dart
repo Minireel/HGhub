@@ -102,7 +102,7 @@ class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
     controller: controller,
     fit: fit,
     controls: NoVideoControls,
-    resumeUponEnteringForegroundMode: Platform.isAndroid,
+    resumeUponEnteringForegroundMode: Platform.isAndroid || Platform.isIOS,
     subtitleViewConfiguration: const SubtitleViewConfiguration(
       padding: EdgeInsets.fromLTRB(32, 0, 32, 180),
     ),

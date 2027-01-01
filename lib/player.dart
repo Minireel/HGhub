@@ -480,7 +480,7 @@ class _PlayerState extends State<Player> {
                                 Expanded(
                                   child: GestureDetector(
                                     behavior: HitTestBehavior.opaque,
-                                    onPanStart: full
+                                    onPanStart: full || !win
                                         ? null
                                         : (_) => window.invokeMethod('drag'),
                                     child: SizedBox(
@@ -515,14 +515,14 @@ class _PlayerState extends State<Player> {
                                     '选集',
                                   ),
                                 ],
+                                windowButton(
+                                  fill
+                                      ? LucideIcons.shrink
+                                      : LucideIcons.expand,
+                                  () => setState(() => fill = !fill),
+                                  fill ? '原始比例' : '适应窗口',
+                                ),
                                 if (win) ...[
-                                  windowButton(
-                                    fill
-                                        ? LucideIcons.shrink
-                                        : LucideIcons.expand,
-                                    () => setState(() => fill = !fill),
-                                    fill ? '原始比例' : '适应窗口',
-                                  ),
                                   windowButton(
                                     mini
                                         ? LucideIcons.maximize2
