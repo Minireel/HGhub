@@ -34,12 +34,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/hpp_flutter/rust
-          shared-key: apple
+          shared-key: apple-${{ matrix.platform }}
+          cache-on-failure: true
       - run: flutter pub get --enforce-lockfile
       - name: Build and inspect release
         run: |
           if [[ "${{ matrix.platform }}" == ios ]]; then
-            flutter build ios --release --no-codesign --no-pub
+            if ! flutter build ios --release --no-codesign --no-pub -v >"$RUNNER_TEMP/ios.log" 2>&1; then
+              grep -E 'Undefined symbols|referenced from|ld: |error:|Error \(Xcode\)|^.*note:|clang:|framework not found' "$RUNNER_TEMP/ios.log" | tail -100
+              exit 1
+            fi
             app=build/ios/iphoneos/Runner.app
             frameworks="$app/Frameworks"
             archs=arm64

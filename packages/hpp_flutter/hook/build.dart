@@ -42,18 +42,23 @@ void main(List<String> args) async {
         }
       }
     }
-    final cargo = input.outputDirectoryShared.resolve('cargo/');
+    final cargo = os == OS.linux
+        ? input.outputDirectoryShared.resolve('cargo/')
+        : root.resolve('rust/target/');
     final environment = <String, String>{};
-    if (os == OS.macOS) {
+    if (os == OS.macOS || os == OS.iOS) {
+      final sdkName = os == OS.macOS
+          ? 'macosx'
+          : code.iOS.targetSdk == IOSSdk.iPhoneSimulator
+          ? 'iphonesimulator'
+          : 'iphoneos';
       final sdk = await Process.run('xcrun', [
         '--sdk',
-        'macosx',
+        sdkName,
         '--show-sdk-path',
       ]);
       if (sdk.exitCode != 0) throw StateError(sdk.stderr);
       environment['SDKROOT'] = (sdk.stdout as String).trim();
-    }
-    if (os == OS.macOS || os == OS.iOS) {
       final version = os == OS.macOS
           ? code.macOS.deploymentVersion
           : code.iOS.deploymentVersion;
