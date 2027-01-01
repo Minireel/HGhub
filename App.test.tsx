@@ -1,3 +1,4 @@
+import { platform } from "process";
 import { expect, open, test } from "nsh/test";
 
 test("desktop shell stays usable without a development broker or bundled demo data", async () => {
@@ -22,7 +23,7 @@ test("desktop shell stays usable without a development broker or bundled demo da
   expect(app.texts()).toContain("选择文件");
   await app.press("取消");
   await app.press("设置");
-  expect(app.texts()).toContain("Windows 桌面窗口行为");
+  expect(app.texts()).toContain(platform === "macos" ? "macOS 桌面窗口行为" : "Windows 桌面窗口行为");
   await app.press("播放体验");
   expect(app.texts()).toContain("自动连播下一集");
   await app.press("label:我的片库");
@@ -79,5 +80,5 @@ test("title-bar history walks actual pages, deduplicates tabs, retains a search 
   await app.keyboard.press("alt+left");
   expect(app.texts()).toContain("分类片库");
   await app.keyboard.press("alt+right");
-  expect(app.texts()).toContain("Windows 桌面窗口行为");
+  expect(app.texts()).toContain(platform === "macos" ? "macOS 桌面窗口行为" : "Windows 桌面窗口行为");
 });

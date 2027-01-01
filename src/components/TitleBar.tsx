@@ -1,3 +1,4 @@
+import { platform } from "process";
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { currentWindow } from "nsh/desktop";
@@ -36,15 +37,21 @@ function HistoryArrow(props:{step:-1|1}) {
 
 export function TitleBar() {
   const win = currentWindow();
+  const isMac = platform === "macos";
   const isMaximized = () => win.state()?.mode === "maximized";
   const navIndex=()=>NAV_ITEMS.findIndex(item=>item.id===activeTab());
+  const leftInset = () => {
+    if (!isMac) return 18;
+    const areaLeft = win.titleBar().left;
+    return areaLeft > 0 ? areaLeft + 12 : 18;
+  };
   return (
     <View
       desktop={{ windowDrag: true }}
       style={{
         height: 58,
-        paddingLeft: 18,
-        paddingRight: 0,
+        paddingLeft: leftInset(),
+        paddingRight: isMac ? 16 : 0,
         flexDirection: "row",
         alignItems: "center",
         backgroundColor: palette().bgTitleBar,
@@ -94,7 +101,7 @@ export function TitleBar() {
       {/* Center: Draggable TitleBar Empty Region */}
       <View style={{ flex: 1, height: 58 }} desktop={{ windowDrag: true }} />
 
-      {/* Right: Search + Theme Toggle + 我的 + Windows Custom Caption Controls */}
+      {/* Right: Search + Theme Toggle + 我的 + Platform Caption Controls */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         {/* Search keeps the title-bar pill but opens a dedicated page before any query. */}
         <Button
@@ -216,66 +223,68 @@ export function TitleBar() {
           </Text>
         </Button>
 
-        {/* Subtle Spacer before Windows System Caption Controls */}
-        <View style={{ width: 6 }} />
+        <If when={!isMac}>
+          {/* Subtle Spacer before Windows System Caption Controls */}
+          <View style={{ width: 6 }} />
 
-        {/* Custom Windows 11 Caption Buttons (Native Win32 hit-testing + Snap Layouts!) */}
-        <View style={{ flexDirection: "row", alignItems: "stretch", height: 58 }}>
-          <View
-            desktop={{ windowControl: "minimize" }}
-            accessibilityLabel="最小化"
-            style={{
-              width: 46,
-              height: 58,
-              alignItems: "center",
-              justifyContent: "center",
-              transitionProperty: "background-color",
-              transitionDuration: motionMs(120),
-            }}
-            hoverStyle={{ backgroundColor: palette().bgSubtleHover }}
-            activeStyle={{ backgroundColor: palette().bgChip }}
-          >
-            <Icon name="win-min" size={14} color={palette().inkSecondary} />
-          </View>
+          {/* Custom Windows 11 Caption Buttons (Native Win32 hit-testing + Snap Layouts!) */}
+          <View style={{ flexDirection: "row", alignItems: "stretch", height: 58 }}>
+            <View
+              desktop={{ windowControl: "minimize" }}
+              accessibilityLabel="最小化"
+              style={{
+                width: 46,
+                height: 58,
+                alignItems: "center",
+                justifyContent: "center",
+                transitionProperty: "background-color",
+                transitionDuration: motionMs(120),
+              }}
+              hoverStyle={{ backgroundColor: palette().bgSubtleHover }}
+              activeStyle={{ backgroundColor: palette().bgChip }}
+            >
+              <Icon name="win-min" size={14} color={palette().inkSecondary} />
+            </View>
 
-          <View
-            desktop={{ windowControl: "maximize" }}
-            accessibilityLabel={isMaximized() ? "还原窗口" : "最大化窗口"}
-            style={{
-              width: 46,
-              height: 58,
-              alignItems: "center",
-              justifyContent: "center",
-              transitionProperty: "background-color",
-              transitionDuration: motionMs(120),
-            }}
-            hoverStyle={{ backgroundColor: palette().bgSubtleHover }}
-            activeStyle={{ backgroundColor: palette().bgChip }}
-          >
-            <Icon
-              name={isMaximized() ? "win-restore" : "win-max"}
-              size={14}
-              color={palette().inkSecondary}
-            />
-          </View>
+            <View
+              desktop={{ windowControl: "maximize" }}
+              accessibilityLabel={isMaximized() ? "还原窗口" : "最大化窗口"}
+              style={{
+                width: 46,
+                height: 58,
+                alignItems: "center",
+                justifyContent: "center",
+                transitionProperty: "background-color",
+                transitionDuration: motionMs(120),
+              }}
+              hoverStyle={{ backgroundColor: palette().bgSubtleHover }}
+              activeStyle={{ backgroundColor: palette().bgChip }}
+            >
+              <Icon
+                name={isMaximized() ? "win-restore" : "win-max"}
+                size={14}
+                color={palette().inkSecondary}
+              />
+            </View>
 
-          <View
-            desktop={{ windowControl: "close" }}
-            accessibilityLabel="关闭窗口"
-            style={{
-              width: 48,
-              height: 58,
-              alignItems: "center",
-              justifyContent: "center",
-              transitionProperty: "background-color",
-              transitionDuration: motionMs(120),
-            }}
-            hoverStyle={{ backgroundColor: "#c42b1c" }}
-            activeStyle={{ backgroundColor: "#a82417" }}
-          >
-            <Icon name="win-close" size={14} color={palette().inkPrimary} />
+            <View
+              desktop={{ windowControl: "close" }}
+              accessibilityLabel="关闭窗口"
+              style={{
+                width: 48,
+                height: 58,
+                alignItems: "center",
+                justifyContent: "center",
+                transitionProperty: "background-color",
+                transitionDuration: motionMs(120),
+              }}
+              hoverStyle={{ backgroundColor: "#c42b1c" }}
+              activeStyle={{ backgroundColor: "#a82417" }}
+            >
+              <Icon name="win-close" size={14} color={palette().inkPrimary} />
+            </View>
           </View>
-        </View>
+        </If>
       </View>
     </View>
   );

@@ -14,9 +14,13 @@ use tokio::{sync::Semaphore, task::JoinSet};
 
 #[cfg(windows)]
 mod desktop;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+mod macos_login;
 #[cfg(target_os = "linux")]
 mod linux_probe;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod player;
 #[cfg(windows)]
 mod windows_login {
@@ -58,12 +62,29 @@ impl Host {
                 let dir = exe
                     .parent()
                     .ok_or_else(|| PluginError::internal("无法定位程序目录"))?;
-                let portable = if dir.ends_with("nsh/assets/@hghub") {
-                    dir.ancestors().nth(3).unwrap_or(dir)
+                #[cfg(target_os = "macos")]
+                let app_support = if dir
+                    .ancestors()
+                    .any(|a| a.extension().is_some_and(|e| e == "app"))
+                {
+                    std::env::var_os("HOME")
+                        .map(|h| PathBuf::from(h).join("Library/Application Support/HGhub"))
                 } else {
-                    dir
+                    None
                 };
-                portable.join("HGhub.data")
+                #[cfg(not(target_os = "macos"))]
+                let app_support: Option<PathBuf> = None;
+                match app_support {
+                    Some(path) => path,
+                    None => {
+                        let portable = if dir.ends_with("nsh/assets/@hghub") {
+                            dir.ancestors().nth(3).unwrap_or(dir)
+                        } else {
+                            dir
+                        };
+                        portable.join("HGhub.data")
+                    }
+                }
             }
         };
         if !root.is_absolute() {
@@ -83,6 +104,11 @@ impl Host {
         let manager = PluginManager::open(root.join("hpp"))?;
         #[cfg(windows)]
         let manager = match windows_login::WindowsLogin::detect() {
+            Some(provider) => manager.with_web_login(Arc::new(provider)),
+            None => manager,
+        };
+        #[cfg(target_os = "macos")]
+        let manager = match macos_login::MacosLogin::detect() {
             Some(provider) => manager.with_web_login(Arc::new(provider)),
             None => manager,
         };
@@ -164,7 +190,7 @@ impl Host {
                     .map_err(PluginError::internal)?;
                 Ok(Value::Null)
             }
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             "player" => {
                 let manager = self.manager.clone();
                 tokio::task::spawn_blocking(move || {
@@ -180,6 +206,16 @@ impl Host {
             | "open_url"
             | "open_external_media" => {
                 tokio::task::spawn_blocking(move || desktop::run(&request.command, &args))
+                    .await
+                    .map_err(|_| PluginError::internal("系统窗口操作中断"))?
+            }
+            #[cfg(target_os = "macos")]
+            "pick_plugin_files"
+            | "pick_plugin_directory"
+            | "media_capabilities"
+            | "open_url"
+            | "open_external_media" => {
+                tokio::task::spawn_blocking(move || macos::run(&request.command, &args))
                     .await
                     .map_err(|_| PluginError::internal("系统窗口操作中断"))?
             }
@@ -274,7 +310,7 @@ fn main() -> io::Result<()> {
         .await;
         calls.abort_all();
     });
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     player::shutdown();
     drop(_enter);
     runtime.shutdown_timeout(Duration::from_secs(1));

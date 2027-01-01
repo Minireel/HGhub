@@ -68,7 +68,9 @@ def stage(app, opts):
     exe = app / 'HGhub.exe'
     runtime = app / 'nsh'
     capabilities = json.loads((runtime / 'capabilities.json').read_bytes())
-    if capabilities['process']['execute'] != ['asset:/@hghub/' + BROKER]:
+    if not set(capabilities['process']['execute']).issubset(
+        {'asset:/@hghub/' + BROKER, 'asset:/@hghub/hghub-broker'}
+    ):
         raise ValueError('Application must only launch its own packaged broker')
     if capabilities['network']['hosts'] != ['127.0.0.1']:
         raise ValueError('HPP owns the network; the UI only needs its loopback')

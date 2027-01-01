@@ -15,11 +15,13 @@ tempfile = "3"
 url = "2"
 time = {version="0.3",features=["formatting"]}
 
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+futures-util = "0.3"
+tokio-util = "0.7"
+
 [target.'cfg(windows)'.dependencies]
 wry = "0.57"
 windows-core = "0.62"
-futures-util = "0.3"
-tokio-util = "0.7"
 webview2-com = "0.39"
 windows = { version="0.62",features=[
 "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging",

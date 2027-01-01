@@ -1,7 +1,9 @@
 //! Explicit compatibility player, separate from the ordinary inline NSH <Video>.
 //! No shell, arbitrary command arguments, URL, plugin-supplied path or named socket.
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::{
-    os::windows::process::CommandExt,
+    path::PathBuf,
     process::{Child, Command, Stdio},
     sync::Mutex,
 };
@@ -64,13 +66,7 @@ pub fn run(args: &Value, manager: &PluginManager) -> Result<Value, String> {
     let media = manager
         .native_media_for_session(id, version)
         .ok_or("媒体会话失效，请重试")?;
-    let bin = std::env::current_exe()
-        .map_err(|e| e.to_string())?
-        .with_file_name("mpv")
-        .join("mpv.exe");
-    if !bin.is_file() {
-        return Err("未找到随包附带的 mpv/mpv.exe，请完整解压便携包".into());
-    }
+    let bin = find_mpv()?;
     let speed = args["speed"].as_f64().unwrap_or(1.0).clamp(0.25, 4.0);
     let volume = args["volume"].as_u64().unwrap_or(80).min(100);
     let start = args["position"]
@@ -78,9 +74,12 @@ pub fn run(args: &Value, manager: &PluginManager) -> Result<Value, String> {
         .unwrap_or(0.0)
         .clamp(0.0, 864000.0);
     let mut cmd = Command::new(&bin);
-    cmd.creation_flags(0x0800_0000) // CREATE_NO_WINDOW, the player owns its own GUI.
-        .current_dir(bin.parent().ok_or("播放目录无效")?)
-        .stdin(Stdio::null())
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW, the player owns its own GUI.
+    if let Some(dir) = bin.parent() {
+        cmd.current_dir(dir);
+    }
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .args([
@@ -126,4 +125,41 @@ pub fn run(args: &Value, manager: &PluginManager) -> Result<Value, String> {
         process,
     });
     Ok(json!({"running": true}))
+}
+
+#[cfg(windows)]
+fn find_mpv() -> Result<PathBuf, String> {
+    let bin = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name("mpv")
+        .join("mpv.exe");
+    if !bin.is_file() {
+        return Err("未找到随包附带的 mpv/mpv.exe，请完整解压便携包".into());
+    }
+    Ok(bin)
+}
+
+#[cfg(target_os = "macos")]
+fn find_mpv() -> Result<PathBuf, String> {
+    if let Ok(exe) = std::env::current_exe() {
+        let bundled = exe.with_file_name("mpv").join("mpv");
+        if bundled.is_file() {
+            return Ok(bundled);
+        }
+    }
+    for candidate in ["/opt/homebrew/bin/mpv", "/usr/local/bin/mpv"] {
+        let path = PathBuf::from(candidate);
+        if path.is_file() {
+            return Ok(path);
+        }
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let path = dir.join("mpv");
+            if path.is_file() {
+                return Ok(path);
+            }
+        }
+    }
+    Err("未找到兼容播放器 mpv，请运行 brew install mpv 后重试".into())
 }

@@ -90,7 +90,7 @@ def verify(archive):
   check(app['name']=='HGhub' and app['id']=='dev.hghub.desktop','identity')
   check((nsh/'bundle.nshc').stat().st_size>4096,'missing or probe bytecode')
   cap=json.loads((nsh/'capabilities.json').read_bytes())
-  grants=cap['process']['execute'];check(grants==['asset:/@hghub/hghub-broker.exe'],'process allowlist')
+  grants=cap['process']['execute'];check(set(grants).issubset({'asset:/@hghub/hghub-broker.exe','asset:/@hghub/hghub-broker'}),'process allowlist')
   check('*' not in cap['network']['hosts'],'network too broad')
   ico=(nsh/'icon.ico').read_bytes();check(ico[:4]==b'\0\0\1\0' and len(ico)>120,'ICO')
   broker=nsh/'assets/@hghub/hghub-broker.exe'

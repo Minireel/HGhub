@@ -1,3 +1,4 @@
+import { platform } from "process";
 import { setupDesktop, closeDesktop } from "./src/platform/window";
 import { handlePlayerKey } from "./src/player/transport";
 import { CinemaButton, HGhubLogo } from "./src/ui/Controls";
@@ -123,7 +124,7 @@ function HGhubShell() {
         backgroundColor: palette().bgVoid,
       }}
     >
-      {/* Integrated Custom Windows 11 Title Bar + Navigation */}
+      {/* Integrated Title Bar + Navigation */}
       <If when={!playerFullscreen() && !miniPlayerMode()}><TitleBar /></If>
 
       {/* Main Content Area */}
@@ -215,7 +216,11 @@ mount(() => {
       title="HGhub"
       closeOnPress={false}
       onClosePress={closeDesktop}
-      titleBar={{ style: "hidden", height: 58, controls: "app" }}
+      titleBar={{
+        style: "hidden",
+        height: 58,
+        controls: platform === "macos" ? "system" : "app",
+      }}
       defaultSize={{ width: 1380, height: 860 }}
       minSize={{ width: 1060, height: 680 }}
       defaultPosition="center"

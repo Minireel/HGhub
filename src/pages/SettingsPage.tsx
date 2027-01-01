@@ -1,4 +1,5 @@
-import { Scroll, signal, Text, View } from "nsh";
+import { platform } from "process";
+import { host, Scroll, signal, Text, View } from "nsh";
 import { Button, Input } from "nsh/base";
 import { homeScopeLabel, useHomeSourcePicker } from "../components/HomeSources";
 import {
@@ -50,6 +51,7 @@ export function SettingsPage() {
   }
   void refreshRoutes().catch(reportError);
 
+  const isMac = () => (host.params?.platform ?? platform) === "macos";
   return (
     <View
       style={{
@@ -76,7 +78,9 @@ export function SettingsPage() {
       >
         <View style={{ paddingHorizontal: 10, paddingVertical: 8, gap: 2 }}>
           <Text style={{ fontSize: 18, fontWeight: "700", color: palette().inkStrong }}>设置</Text>
-          <Text style={{ fontSize: 11, color: palette().inkMuted }}>HGhub Windows 桌面端</Text>
+          <Text style={{ fontSize: 11, color: palette().inkMuted }}>
+            {isMac() ? "HGhub macOS 桌面端" : "HGhub Windows 桌面端"}
+          </Text>
         </View>
 
         <Each of={SECTIONS} key={(s) => s.id}>
@@ -192,7 +196,10 @@ export function SettingsPage() {
             </SettingsRow>
           </SettingsGroup>
 
-          <SettingsGroup title="Windows 桌面窗口行为" subtitle="专为桌面使用习惯定制">
+          <SettingsGroup
+            title={isMac() ? "macOS 桌面窗口行为" : "Windows 桌面窗口行为"}
+            subtitle="专为桌面使用习惯定制"
+          >
             <SettingsRow
               icon="layers"
               title="启动后默认打开"
@@ -219,11 +226,15 @@ export function SettingsPage() {
             <SettingsRow
               icon="win-close"
               title="点击关闭按钮时"
-              description="选择最小化至系统托盘保活，或直接退出客户端进程"
+              description={
+                isMac()
+                  ? "选择隐藏至菜单栏保活，或直接退出应用"
+                  : "选择最小化至系统托盘保活，或直接退出客户端进程"
+              }
             >
               <View style={{ flexDirection: "row", gap: 6 }}>
                 <Chip
-                  label="最小化到托盘"
+                  label={isMac() ? "隐藏到菜单栏" : "最小化到托盘"}
                   active={settings().closeBehavior === "tray"}
                   onPress={() => updateSettings({ closeBehavior: "tray" })}
                 />
@@ -473,7 +484,7 @@ export function SettingsPage() {
               {[
                 { key: "Space", desc: "播放 / 暂停当前剧集" },
                 { key: "↑ / ↓", desc: "推荐页切换上一部 / 下一部短剧" },
-                { key: "Ctrl + K", desc: "聚焦顶部全局搜索框" },
+                { key: isMac() ? "⌘ + K" : "Ctrl + K", desc: "聚焦顶部全局搜索框" },
                 { key: "← / →", desc: "后退 / 前进 10 秒" },
                 { key: "F / Esc", desc: "进入 / 退出全屏" },
                 { key: "C", desc: "开启 / 退出沉浸清屏模式" },
