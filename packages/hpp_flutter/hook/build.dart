@@ -43,15 +43,39 @@ void main(List<String> args) async {
       }
     }
     final cargo = input.outputDirectoryShared.resolve('cargo/');
-    final process = await Process.start('cargo', [
-      'build',
-      '--locked',
-      '--release',
-      '--target',
-      target,
-      '--target-dir',
-      cargo.toFilePath(),
-    ], workingDirectory: root.resolve('rust/').toFilePath());
+    final environment = <String, String>{};
+    if (os == OS.macOS) {
+      final sdk = await Process.run('xcrun', [
+        '--sdk',
+        'macosx',
+        '--show-sdk-path',
+      ]);
+      if (sdk.exitCode != 0) throw StateError(sdk.stderr);
+      environment['SDKROOT'] = (sdk.stdout as String).trim();
+    }
+    if (os == OS.macOS || os == OS.iOS) {
+      final version = os == OS.macOS
+          ? code.macOS.deploymentVersion
+          : code.iOS.deploymentVersion;
+      final key = os == OS.macOS
+          ? 'MACOSX_DEPLOYMENT_TARGET'
+          : 'IPHONEOS_DEPLOYMENT_TARGET';
+      environment[key] = '${version.major}.${version.minor}.${version.patch}';
+    }
+    final process = await Process.start(
+      'cargo',
+      [
+        'build',
+        '--locked',
+        '--release',
+        '--target',
+        target,
+        '--target-dir',
+        cargo.toFilePath(),
+      ],
+      environment: environment,
+      workingDirectory: root.resolve('rust/').toFilePath(),
+    );
     await Future.wait([
       stdout.addStream(process.stdout),
       stderr.addStream(process.stderr),
