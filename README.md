@@ -10,11 +10,20 @@
 
 使用 Flutter 3.47.7 和 Rust stable。在目标系统执行 `flutter pub get`。首次构建自动下载 media_kit 原生库，Cargo 按目标架构编译 HPP。
 
-- Linux x64 或 ARM64 使用对应架构的 GNU 工具链。在 Ubuntu 安装 `clang cmake ninja-build pkg-config libgtk-3-dev libepoxy-dev build-essential`，执行 `flutter build linux --release`。保留整个 bundle，运行其中的 `hghub`。可传 `--sample /绝对路径/sample.mp4` 验证本地播放，再按下方示例插件验证 HPP 播放。
+- Linux x64 或 ARM64 使用对应架构的 GNU 工具链。在 Ubuntu 安装 `clang cmake ninja-build pkg-config libgtk-3-dev libepoxy-dev build-essential libva-wayland2`，执行 `flutter build linux --release`。保留整个 bundle，运行其中的 `hghub`。可传 `--sample /绝对路径/sample.mp4` 验证本地播放，再按下方示例插件验证 HPP 播放。
 - macOS 安装 Xcode、CocoaPods，执行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 和 `flutter build macos --release`。
 - iOS 在 Mac 上执行 `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios` 和 `flutter build ios --release --no-codesign`。设备安装需另行签名。
 
 三端数据写入应用支持目录。桌面保留系统标题栏，F11 切换全屏。迷你窗和置顶仅 Windows 提供。
+
+### Linux 运行依赖
+
+将 bundle 复制到另一台 Ubuntu 机器时，目标机也需要安装 `libva-wayland2`。随包的 x64 和 ARM64 `libmpv.so.2` 在加载时都依赖 `libva-wayland.so.2`，使用 X11 或软件解码也需要它。在 bundle 目录中运行以下命令，第二条没有输出表示 libmpv 没有未找到的动态库。
+
+```sh
+sudo apt install libva-wayland2
+ldd ./lib/libmpv.so.2 | grep 'not found'
+```
 
 ## Windows
 

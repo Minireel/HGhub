@@ -15,7 +15,7 @@ Flutter Windows 插件详情已接入自检、日志复制和导出。自检按�
 
 Flutter Android 已接入同进程 Rust/QuickJS 宿主。API 35 x86_64 设备使用示例插件验证了系统文件选择、启用、插件设置、首页滑动推荐、分类、搜索来源选择、详情与选集，以及 HTTPS MP4 经本地媒体会话解码出画、全屏上下滑切集、横竖屏切换和返回。调试包已打包 x86_64 和 ARM64 的 HPP 与 libmpv。Flutter Android 的 HLS、网页登录、相对插件列表及 ARM64 真机播放待验收。
 
-**Flutter Linux、macOS 和 iOS** 已接入同进程 HPP 宿主及 media_kit。Linux 和 macOS 使用桌面界面，iOS 使用移动界面。三端复用解码器探测，仅在探测通过时声明 progressive，未注册网页登录提供者。iOS 可复制日志，未提供文件导出。[Apple 验证](https://github.com/Minireel/HGhub/actions/runs/53149063516)通过 macOS 双架构及 iOS 未签名 ARM64 构建。macOS Apple Silicon 和 iOS 模拟器使用独立测试入口，验证示例插件搜索、详情、HTTPS MP4 经本地会话出首帧、跳转及释放。Linux、Intel Mac 运行和 iOS 真机仍待验收。
+**Flutter Linux、macOS 和 iOS** 已接入同进程 HPP 宿主及 media_kit。Linux 和 macOS 使用桌面界面，iOS 使用移动界面。三端复用解码器探测，仅在探测通过时声明 progressive，未注册网页登录提供者。iOS 可复制日志，未提供文件导出。[Apple 验证](https://github.com/Minireel/HGhub/actions/runs/53149063516)通过 macOS 双架构及 iOS 未签名 ARM64 构建。macOS Apple Silicon 和 iOS 模拟器使用独立测试入口，验证示例插件搜索、详情、HTTPS MP4 经本地会话出首帧、跳转及释放。Linux 外部初测未反馈明显功能问题，干净环境缺少 libmpv 依赖的 `libva-wayland.so.2`（Ubuntu 包 `libva-wayland2`），安装后待复测。Intel Mac 运行和 iOS 真机仍待验收。
 
 Flutter Windows 和 Android 共用的页面已按插件能力接入评论发送、回复、评论点赞、直播频道及云端片库。手机从「我的 → 插件管理」管理来源，分类页按需显示直播。有字幕时可从播放详情切换或关闭。换源需要用户确认目标作品和分集，再写入本地关联。点播支持可关闭的下一集预加载，预备失败时按正常播放准备。上述新增流程为源码接入，模拟宿主测试覆盖部分评论操作、分类导航和预加载接管，真实来源及逐端验收另计。
 

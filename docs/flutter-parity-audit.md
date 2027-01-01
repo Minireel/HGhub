@@ -63,7 +63,7 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 | 网络、代理和资源 | `ProxySettings.tsx` 和媒体会话 | 系统/自定义代理、严格策略、缓存、请求头与归属、Range | 设置、探测、会话代理 | 同左 | `lib/settings.dart`、`media_results.dart`、`rust/hpp/src/network*.rs`、`media.rs`。P1 验证带头图片、Cookie、代理切换、取消后迟到响应和 64 会话上限。 |
 | 设置与应用更新 | `ApplicationSettings.tsx` 比较版本及打开发布页 | 应用版本不属插件协议 | 可查主线正式发布标签 | 同左 | `lib/settings.dart:checkRelease` 只显示主线标签。P2 需独立确定 Flutter 渠道、比较版本、给出可用更新入口。与插件更新、内容追更分离。 |
 | 快捷键和原生交互 | 原客户端有桌面窗口及手机全屏适配 | 宿主职责 | Esc、F11、空格、M、F、左右快进退、首页上下键、迷你窗和置顶 | 系统返回、旋转、清屏、全屏上下滑切集 | `lib/main.dart`、`lib/home.dart`、`lib/player.dart`、`lib/mobile_player.dart`、`windows/runner/`、`android/app/src/main/`。P1 回归焦点、窗口恢复、系统栏、后台和真机手势。 |
-| 其他平台 | 主线另有平台构建 | 需各平台宿主、媒体声明和登录适配 | 不代验 | 不代验 | 平台优先。`lib/main.dart` 已为五端创建真实宿主。Linux 由外部测试者验证。macOS 与 iOS 的构建和播放结果见下方平台验收。 |
+| 其他平台 | 主线另有平台构建 | 需各平台宿主、媒体声明和登录适配 | 不代验 | 不代验 | 平台优先。`lib/main.dart` 已为五端创建真实宿主。Linux 外部初测未反馈明显功能问题，干净环境需补 VA-API Wayland 运行库。macOS 与 iOS 的构建和播放结果见下方平台验收。 |
 
 ## HPP Core 逐层核对
 
@@ -105,7 +105,8 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 ### 优先平台验收
 
 - [x] Linux、macOS、iOS 工程、HPP 打包及宿主入口接入。共用解码器探测，只声明可用的 progressive，不提供网页登录。
-- [ ] Linux 云设备由外部测试者验证。依赖、构建及本地样片命令见 [README](../README.md)。
+- [x] Linux 外部初测未反馈明显功能问题。干净环境报告 `libva-wayland.so.2 => not found`。已核对锁定的 x64 和 ARM64 libmpv，两者均直接链接该库。
+- [ ] 干净环境按 [README](../README.md) 补齐运行依赖后复测动态库加载和实际播放。
 - [x] macOS Release 通用包。HPP 和 Mpv 均含 arm64 与 x86_64，Apple Silicon runner 上运行播放测试通过。Intel 未运行。
 - [x] iOS 未签名 ARM64 Release 包。HPP 和 Mpv 架构核对通过，另在 iPhone 模拟器 Debug 包运行播放测试通过。
 - [ ] Apple 真机交互、签名安装、HLS、后台恢复、硬解、文件选择及全屏或旋转仍需逐端验收。
