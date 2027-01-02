@@ -35,7 +35,7 @@ jobs:
       matrix:
         include:
           - platform: windows
-            runner: windows-2022
+            runner: windows-2025 # media_kit needs bsdtar with LZMA for the mpv bundle
             targets: x86_64-pc-windows-msvc
           - platform: macos
             runner: macos-15
