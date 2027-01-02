@@ -214,6 +214,8 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 导出物为zip文件，包含插件、历史、收藏、偏好设置等数据，不包含插件登陆、cookes等。
 必须完成此任务与相关release发布，才能切换flutter版本为main分支！
 
+数据结构与首版备份边界见[Flutter 与 Tauri 用户数据备份兼容性](flutter-tauri-backup-compatibility.md)。
+
 ### 后续值得做的
 
 #### HPP Core 片源兼容层
