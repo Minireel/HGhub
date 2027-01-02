@@ -5,6 +5,7 @@ import { useHost, libraryKey, type LocalProgress } from "./HostContext";
 import { pluginCommand, pluginError, releaseMedia, onPluginAuthSuccess, onPluginAuthFailure, type InstalledPlugin, type PreparedMedia, type PlaybackChoices } from "./client";
 import { NextEpisode } from './nextEpisode';
 import { playbackTiming } from './playbackTiming';
+import { pictureInPictureActive } from './pip';
 import { initialPlaybackSelection, rememberPlaybackSelection, type PlaybackSelection } from "./playbackSelection";
 import { usePluginRequests } from "./usePluginRequests";
 import PluginPlayer from "./PluginPlayer";
@@ -97,10 +98,10 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     cancel: requestId => { void pluginCommand('cancel', { requestId }).catch(() => {}); },
     release: releaseMedia,
     warm: async (media, params, signal) => {
-      if (!viewActive.current || !playing.current || document.hidden || signal.aborted) return false;
+      if (!viewActive.current || !playing.current || (document.hidden && !pictureInPictureActive()) || signal.aborted) return false;
       const args = params.args as { playlistId?: string; episodeId: string };
       const saved = await pluginCommand<LocalProgress | null>('library.progress.get', { pluginId: plugin.meta.id, mediaId, playlistId: args.playlistId, episodeId: args.episodeId });
-      if (!viewActive.current || !playing.current || document.hidden || signal.aborted) return false;
+      if (!viewActive.current || !playing.current || (document.hidden && !pictureInPictureActive()) || signal.aborted) return false;
       const result = await pluginCommand<{ bytes: number }>('media.preload', { sessionId: media.sessionId, positionSec: saved?.positionSec || 0 });
       return result.bytes > 0;
     },
@@ -111,7 +112,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const preparationKey = (ep: Episode, listId: string | undefined, chosen: PlaybackSelection) => JSON.stringify([environmentKey, mediaId, listId, ep.id, chosen]);
   useEffect(() => {
     const clear = () => prefetch.clear();
-    const hidden = () => { if (document.hidden) clear(); };
+    const hidden = () => { if (document.hidden && !pictureInPictureActive()) clear(); };
     const success = onPluginAuthSuccess(clear), failure = onPluginAuthFailure(clear);
     window.addEventListener('hpp.changed', clear); document.addEventListener('visibilitychange', hidden);
     return () => { clear(); success(); failure(); window.removeEventListener('hpp.changed', clear); document.removeEventListener('visibilitychange', hidden); };
@@ -351,7 +352,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const previousEpisode = currentList?.episodes[(currentList?.episodes.findIndex(e=>e.id===episode?.id) ?? 0)-1];
   const nextEpisode = currentList?.episodes[(currentList?.episodes.findIndex(e=>e.id===episode?.id) ?? -1)+1];
   const prepareNext = () => {
-    if (!active || document.hidden || !fullPlayback || detailOpen || busy || !playing.current || !currentList || !session.current || current.current?.playlistId !== currentList.id || current.current?.ep.id !== episode?.id || bufferAhead.current < Math.min(12, durationRef.current > 0 ? Math.max(2,durationRef.current-position.current-.2) : 12)) return;
+    if (!active || (document.hidden && !pictureInPictureActive()) || !fullPlayback || detailOpen || busy || !playing.current || !currentList || !session.current || current.current?.playlistId !== currentList.id || current.current?.ep.id !== episode?.id || bufferAhead.current < Math.min(12, durationRef.current > 0 ? Math.max(2,durationRef.current-position.current-.2) : 12)) return;
     if (!nextEpisode && currentList.next && plugin.methods.includes('media.listEpisodes')) {
       const cursor = currentList.next, listId = currentList.id;
       if (pagePending.current === JSON.stringify([listId, cursor])) return;
