@@ -410,6 +410,24 @@ class _PreviewState extends State<Preview>
   }
 
   void watch(PlaybackSession value) => setState(() => session = value);
+  Future<void> groupsChanged() async {
+    final plugins = await host!.list();
+    if (!mounted) return;
+    final available = {
+      for (final plugin in plugins)
+        if (const ['ready', 'unloaded'].contains(plugin.data['status'])) plugin.id,
+    };
+    setState(() {
+      revision++;
+      final current = session;
+      if (current != null &&
+          (!available.contains(current.key.plugin) ||
+              !available.contains(current.media['providerId']))) {
+        session = null;
+      }
+    });
+    await profileKey.currentState?.reload();
+  }
   bool full = false, mini = false, pinned = false;
   void togglePin() {
     setState(() => pinned = !pinned);
@@ -604,6 +622,7 @@ class _PreviewState extends State<Preview>
                                             toggle: widget.toggle,
                                             play: watch,
                                             manage: () => go(3),
+                                            onGroupsChanged: groupsChanged,
                                           )
                                       else
                                         Browse(

@@ -54,6 +54,7 @@ class HppWorkspace extends StatefulWidget {
     this.active = true,
     this.searchKey,
     this.catalogKey,
+    this.onGroupsChanged,
   });
   final Hpp host;
   final double rail;
@@ -62,6 +63,7 @@ class HppWorkspace extends StatefulWidget {
   final bool search, active;
   final VoidCallback toggle, manage;
   final ValueChanged<PlaybackSession> play;
+  final Future<void> Function()? onGroupsChanged;
   @override
   State<HppWorkspace> createState() => _WorkspaceState();
 }
@@ -150,6 +152,7 @@ class _WorkspaceState extends State<HppWorkspace> {
         hpp: widget.host,
         plugins: plugins!,
         reload: reload,
+        onGroupsChanged: widget.onGroupsChanged,
         reorder: reorder,
         rail: widget.rail,
         toggle: widget.toggle,

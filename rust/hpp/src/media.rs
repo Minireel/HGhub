@@ -378,6 +378,7 @@ impl PluginManager {
             return Err(PluginError::invalid("图片批次过大"));
         }
         let base = MediaSessions::start(self).await?;
+        let _playback = self.playback_gate.read().await;
         let meta = self.meta(plugin_id).await?;
         let providers = BTreeMap::from([(
             plugin_id.into(),
@@ -468,7 +469,6 @@ impl PluginManager {
         selection: PlaybackSelection,
         request_id: String,
     ) -> Result<PreparedMedia> {
-        let _playback = self.playback_gate.read().await;
         if !matches!(
             method,
             "media.resolvePlayback" | "live.resolve"
@@ -513,21 +513,15 @@ impl PluginManager {
         };
         let base = MediaSessions::start(self).await?;
         let mut providers = BTreeMap::new();
-        providers.insert(
-            plugin_id.to_string(),
-            (
-                self.network(plugin_id).await?,
-                self.revision(plugin_id).await?,
-            ),
-        );
-        let mut playback = self
-            .call(
+        let (mut playback, revision) = self
+            .call_versioned(
                 plugin_id,
                 method,
                 params.clone(),
                 request_id.clone(),
             )
             .await?;
+        providers.insert(plugin_id.to_string(), (self.network(plugin_id).await?, revision));
         let mut selected = playback["streams"]
             .get(selection.stream_index)
             .cloned()
@@ -610,13 +604,6 @@ impl PluginManager {
             };
             provider = resolver.meta.id.clone();
             choices["resolverRoute"]["selectedId"] = json!(provider);
-            providers.insert(
-                provider.clone(),
-                (
-                    self.network(&provider).await?,
-                    self.revision(&provider).await?,
-                ),
-            );
             let source_headers =
                 effective_headers(&self.meta(plugin_id).await?, &selected["headers"])?;
             let resolver_server_id = selection.resolver_servers.get(&provider).cloned();
@@ -627,13 +614,14 @@ impl PluginManager {
             if let Some(server) = &resolver_server_id.as_ref().filter(|s| !s.is_empty()) {
                 resolver_params["serverId"] = json!(server);
             }
-            let resolved = self
-                .call(&provider, "resolver.resolve", resolver_params, request_id)
+            let (resolved, revision) = self
+                .call_versioned(&provider, "resolver.resolve", resolver_params, request_id)
                 .await
                 .map_err(|mut e| {
                     e.playback_choices = Some(choices.clone());
                     e
                 })?;
+            providers.insert(provider.clone(), (self.network(&provider).await?, revision));
             selected = resolved["streams"]
                 .get(selection.resolver_stream_index)
                 .cloned()
@@ -699,6 +687,14 @@ impl PluginManager {
                     .selection
                     .resolver_servers
                     .insert(resolver.into(), server.into());
+            }
+        }
+        // Only session publication needs the gate. Group changes must be able to
+        // cancel a slow resolve without waiting for its full execution budget.
+        let _playback = self.playback_gate.read().await;
+        for (owner, (_, revision)) in &providers {
+            if self.revision(owner).await? != *revision {
+                return Err(PluginError::cancelled());
             }
         }
         let session = Arc::new(Session {

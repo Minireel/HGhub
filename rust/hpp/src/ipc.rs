@@ -43,6 +43,10 @@ pub async fn dispatch(
         .await
         .map_err(PluginError::invalid)?,
         "list" => json!(manager.list().await),
+        "groups.get" => json!(manager.groups()),
+        "groups.set" => json!(manager.set_groups(
+            serde_json::from_value(p.clone()).map_err(|_| PluginError::invalid("插件组格式无效"))?
+        ).await?),
         "updates.state" => json!(manager.refresh_update_state().await?),
         "updates.policy.set" => json!(manager.update_policy_set(
             serde_json::from_value(p.clone()).map_err(|_| PluginError::invalid(

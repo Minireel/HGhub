@@ -8,6 +8,8 @@ import 'package:hghub/preferences.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 class _Host extends Fake implements Hpp {
+  @override
+  Future<PluginGroups> pluginGroups() async => const PluginGroups();
   final removed = <String>[];
   final calls = <String>[];
   final queries = <String>[];

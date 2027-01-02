@@ -100,7 +100,6 @@ impl PluginManager {
                     input.params["reason"] = json!("refresh");
                     let internal_id = uuid::Uuid::new_v4().to_string();
                     let work = async {
-                        let _gate = manager.playback_gate.read().await;
                         for (owner, (_, revision)) in &session.providers {
                             if manager.revision(owner).await? != *revision {
                                 return Err(PluginError::cancelled());

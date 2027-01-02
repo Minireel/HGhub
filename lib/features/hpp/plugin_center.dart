@@ -1,6 +1,7 @@
 import '../../overlays.dart';
 import '../../ui/ui.dart';
 import 'plugin_tools.dart';
+import 'plugin_groups.dart';
 
 import 'dart:ui' show ImageFilter;
 
@@ -20,6 +21,7 @@ class PluginCenter extends StatelessWidget {
     required this.toggle,
     this.compact = false,
     this.onBack,
+    this.onGroupsChanged,
   });
   final Hpp hpp;
   final List<Plugin> plugins;
@@ -28,6 +30,7 @@ class PluginCenter extends StatelessWidget {
   final double rail;
   final bool compact;
   final VoidCallback? onBack;
+  final Future<void> Function()? onGroupsChanged;
   final VoidCallback toggle;
   @override
   Widget build(BuildContext context) {
@@ -766,6 +769,7 @@ class _CenterState extends State<_Center> {
   String status(Plugin p) => switch (p.data['status']) {
     'ready' => '运行中',
     'disabled' => '已停用',
+    'outOfGroup' => '未在当前组',
     'unloaded' => '待加载',
     'incompatible' => '不兼容',
     'failed' => '加载失败',
@@ -1489,6 +1493,15 @@ class _CenterState extends State<_Center> {
                     label: const Text('添加'),
                   ),
               ],
+            ),
+            PluginGroupBar(
+              host: host,
+              plugins: config.plugins,
+              enabled: !busy,
+              onChanged: () async {
+                await config.reload();
+                await config.onGroupsChanged?.call();
+              },
             ),
             if (message != null)
               Container(

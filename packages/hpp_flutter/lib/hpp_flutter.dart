@@ -29,6 +29,39 @@ class Plugin {
       data['methods'].contains(method);
 }
 
+class PluginGroup {
+  const PluginGroup({
+    required this.id,
+    required this.name,
+    required this.pluginIds,
+  });
+  factory PluginGroup.fromJson(Json data) => PluginGroup(
+    id: data['id'],
+    name: data['name'],
+    pluginIds: (data['pluginIds'] as List).cast<String>(),
+  );
+  final String id, name;
+  final List<String> pluginIds;
+  Json toJson() => {'id': id, 'name': name, 'pluginIds': pluginIds};
+}
+
+class PluginGroups {
+  const PluginGroups({this.groups = const [], this.selectedId});
+  factory PluginGroups.fromJson(Json data) => PluginGroups(
+    groups: (data['groups'] as List)
+        .cast<Json>()
+        .map(PluginGroup.fromJson)
+        .toList(),
+    selectedId: data['selectedId'],
+  );
+  final List<PluginGroup> groups;
+  final String? selectedId;
+  Json toJson() => {
+    'groups': groups.map((group) => group.toJson()).toList(),
+    'selectedId': selectedId,
+  };
+}
+
 class Hpp {
   Hpp._(this._host);
   final Host _host;
@@ -70,6 +103,10 @@ class Hpp {
       _send('cancel', {'requestId': request});
   Future<List<Plugin>> list() async =>
       (await _send('list') as List).cast<Json>().map(Plugin.new).toList();
+  Future<PluginGroups> pluginGroups() async =>
+      PluginGroups.fromJson(await _send('groups.get'));
+  Future<PluginGroups> setGroups(PluginGroups groups) async =>
+      PluginGroups.fromJson(await _send('groups.set', groups.toJson()));
   Future<Plugin> importCode(String code, {required bool installOnly}) async =>
       Plugin(await _send('import', {'code': code, 'installOnly': installOnly}));
   Future<void> subscribe(String token, String location) =>

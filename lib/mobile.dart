@@ -393,6 +393,10 @@ class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
               hpp: ready,
               plugins: visible,
               reload: reloadPlugins,
+              onGroupsChanged: () async {
+                await reloadPlugins(updated: true);
+                await profileKey.currentState?.reload();
+              },
               reorder: (group) {
                 final ids = group.map((p) => p.id).toSet();
                 var index = 0;

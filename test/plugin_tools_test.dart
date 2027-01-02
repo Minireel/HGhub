@@ -7,6 +7,8 @@ import 'package:hghub/features/hpp/plugin_tools.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 class _Host extends Fake implements Hpp {
+  @override
+  Future<PluginGroups> pluginGroups() async => const PluginGroups();
   int serial = 0;
   @override
   Future<List<Json>> selfTest(
@@ -156,7 +158,8 @@ void main() {
       await t.pumpAndSettle();
       Future<void> tap(String label) async {
         final target = find.text(label).last;
-        await t.ensureVisible(target);
+        await Scrollable.ensureVisible(t.element(target), alignment: .5);
+        await t.pump();
         await t.tap(target);
         await t.pumpAndSettle();
       }

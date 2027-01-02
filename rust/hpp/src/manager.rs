@@ -28,12 +28,15 @@ fn sha256_hex(bytes: &[u8]) -> String {
 mod distribution;
 #[path = "endpoints.rs"]
 mod endpoints;
+#[path = "groups.rs"]
+mod groups;
 #[path = "maintenance.rs"]
 mod maintenance;
 #[path = "updater.rs"]
 mod updater;
 pub use distribution::{DocumentReader, ImportPreview, ImportReport, PluginOrigin, UpdateCheck};
 pub use updater::{Subscription, UpdatePolicy, UpdateState};
+pub use groups::{PluginGroup, PluginGroups};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +59,7 @@ struct IndexEntry {
 }
 struct Installed {
     entry: IndexEntry,
+    in_group: bool,
     worker: Option<Worker>,
     draining: Vec<Worker>,
     network: Arc<Network>,
@@ -73,6 +77,7 @@ struct Installed {
 pub struct PluginInfo {
     pub meta: Meta,
     pub enabled: bool,
+    pub in_group: bool,
     pub source: Option<String>,
     pub origin: Option<PluginOrigin>,
     pub can_restore: bool,
@@ -91,6 +96,7 @@ pub struct PluginManager {
     mutation: tokio::sync::Mutex<()>,
     save_lock: tokio::sync::Mutex<()>,
     evict_lock: tokio::sync::Mutex<()>,
+    groups: Mutex<PluginGroups>,
     strict: Option<bool>,
     cooldown: Arc<Mutex<HashMap<String, Instant>>>,
     distribution: distribution::Distribution,
@@ -114,6 +120,7 @@ impl PluginManager {
         std::fs::create_dir_all(&root)?;
         let cooldown: Arc<Mutex<HashMap<String, Instant>>> = Default::default();
         let mut plugins = BTreeMap::new();
+        let groups = PluginGroups::open(&root.join("groups.json"))?;
         let path = root.join("index.json");
         let index: Vec<IndexEntry> = if path.exists() {
             serde_json::from_slice(&std::fs::read(path)?)
@@ -160,6 +167,7 @@ impl PluginManager {
             let mut installed =
                 Self::installed(root.join(&indexed.id), entry, strict, cooldown.clone())?;
             installed.error = error;
+            installed.in_group = groups.contains(&indexed.id);
             plugins.insert(indexed.id, Arc::new(tokio::sync::Mutex::new(installed)));
         }
         if needs_save && !plugins.is_empty() {
@@ -187,6 +195,7 @@ impl PluginManager {
             mutation: tokio::sync::Mutex::new(()),
             save_lock: tokio::sync::Mutex::new(()),
             evict_lock: tokio::sync::Mutex::new(()),
+            groups: Mutex::new(groups),
             strict,
             cooldown,
             distribution: Default::default(),
@@ -247,6 +256,7 @@ impl PluginManager {
     ) -> Result<Installed> {
         std::fs::create_dir_all(&dir)?;
         Ok(Installed {
+            in_group: true,
             network: Arc::new(Network::new(dir.clone(), strict, cooldown)?),
             store: Arc::new(Store::open(dir.join("storage.json"))?),
             entry,
@@ -392,6 +402,9 @@ impl PluginManager {
         }
         if !p.entry.enabled {
             return Err(PluginError::new("UNSUPPORTED", "插件已停用"));
+        }
+        if !p.in_group {
+            return Err(PluginError::new("UNSUPPORTED", "插件未在当前组"));
         }
         if !full {
             if let Some(w) = &p.worker {
@@ -575,7 +588,7 @@ impl PluginManager {
     }
     fn info_for(&self, p: &Installed) -> PluginInfo {
         let mut info = Self::info(p);
-        if p.entry.enabled && info.error.is_none() {
+        if p.entry.enabled && p.in_group && info.error.is_none() {
             if let Err(err) = self.requirements(&p.entry.meta) {
                 info.status = "incompatible".into();
                 info.error = Some(err);
@@ -595,6 +608,8 @@ impl PluginManager {
             .unwrap_or_else(|| p.entry.methods.clone().unwrap_or_default());
         let status = if !p.entry.enabled {
             "disabled"
+        } else if !p.in_group {
+            "outOfGroup"
         } else if error.as_ref().is_some_and(|e| e.code == "UNSUPPORTED") {
             "incompatible"
         } else if error.is_some() {
@@ -607,6 +622,7 @@ impl PluginManager {
         PluginInfo {
             meta: p.entry.meta.clone(),
             enabled: p.entry.enabled,
+            in_group: p.in_group,
             source: p.entry.source.clone(),
             origin: p.entry.origin.clone(),
             can_restore: false,
@@ -633,6 +649,7 @@ impl PluginManager {
         for p in &all {
             let guard = p.lock().await;
             if guard.entry.enabled
+                && guard.in_group
                 && guard.entry.methods.is_none()
                 && guard.worker.is_none()
                 && guard.error.is_none()
@@ -722,6 +739,7 @@ impl PluginManager {
                 {
                     let mut p = plugin.lock().await;
                     let still_current = p.entry.enabled
+                        && p.in_group
                         && p.worker.is_none()
                         && p.error.is_none()
                         && p.entry.methods.is_none()
@@ -791,7 +809,7 @@ impl PluginManager {
         for plugin in plugins {
             let spawned_id = {
                 let mut p = plugin.lock().await;
-                if p.entry.enabled && p.worker.is_none() && p.error.is_none() {
+                if p.entry.enabled && p.in_group && p.worker.is_none() && p.error.is_none() {
                     let id = p.entry.meta.id.clone();
                     if let Err(error) = self.initialize(&mut p, true).await {
                         p.error = Some(error);
@@ -938,6 +956,7 @@ impl PluginManager {
             Self::drain_workers(old).await?;
         }
         let mut p = Self::installed(dir.clone(), entry, self.strict, self.cooldown.clone())?;
+        p.in_group = self.groups.lock().unwrap().contains(&meta.id);
         if let Some(old) = old_guard.as_ref() {
             p.store = old.store.clone();
         }
@@ -950,7 +969,7 @@ impl PluginManager {
         }
         drop(old_guard);
         self.sessions.release_plugin(&meta.id);
-        if p.entry.enabled {
+        if p.entry.enabled && p.in_group {
             if let Err(e) = self.initialize(&mut p, true).await {
                 p.error = Some(e);
             }
@@ -994,6 +1013,9 @@ impl PluginManager {
         let p = self.get(id).await?;
         let (info, spawned) = {
             let mut p = p.lock().await;
+            if !p.in_group {
+                return Err(PluginError::new("UNSUPPORTED", "插件未在当前组"));
+            }
             if let Err(e) = self.initialize(&mut p, true).await {
                 p.error = Some(e);
             }
@@ -1014,7 +1036,7 @@ impl PluginManager {
             Self::stop_active_worker(&mut p);
             self.sessions.release_plugin(id);
             p.error = None;
-            if enabled {
+            if enabled && p.in_group {
                 if let Err(e) = self.initialize(&mut p, true).await {
                     p.error = Some(e);
                 }
@@ -1059,16 +1081,27 @@ impl PluginManager {
         &self,
         id: &str,
         method: &str,
-        mut params: Transfer,
+        params: Transfer,
         request_id: String,
         user_auth: bool,
     ) -> Result<Transfer> {
+        self.call_scoped_versioned(id, method, params, request_id, user_auth)
+            .await.map(|(value, _)| value)
+    }
+    async fn call_scoped_versioned(
+        &self,
+        id: &str,
+        method: &str,
+        mut params: Transfer,
+        request_id: String,
+        user_auth: bool,
+    ) -> Result<(Transfer, String)> {
         if request_id.is_empty() || request_id.len() > 128 {
             return Err(PluginError::invalid("requestId 无效"));
         }
         crate::forms::validate_params(method, &params.json())?;
         let plugin = self.get(id).await?;
-        let (w, _call_lease, meta, logs, spawned_new) = {
+        let (w, _call_lease, meta, logs, spawned_new, revision) = {
             let mut p = plugin.lock().await;
             let was_unloaded = p.worker.as_ref().is_none_or(Worker::closed);
             let full = p.worker.is_none() && !p.evicted_from_idle && p.endpoint_checked;
@@ -1089,7 +1122,7 @@ impl PluginManager {
             let lease = w
                 .acquire_call_lease()
                 .ok_or_else(|| PluginError::new("RATE_LIMITED", "插件调用不可用"))?;
-            (w, lease, p.entry.meta.clone(), p.logs.clone(), was_unloaded)
+            (w, lease, p.entry.meta.clone(), p.logs.clone(), was_unloaded, p.revision.clone())
         };
         if spawned_new {
             self.evict_idle_workers(id).await;
@@ -1109,9 +1142,15 @@ impl PluginManager {
                 }
                 e
             })?;
+        {
+            let p = plugin.lock().await;
+            if p.retired || !p.entry.enabled || !p.in_group || p.revision != revision {
+                return Err(PluginError::cancelled());
+            }
+        }
         if method == "transformResource" {
             result.validate(8 * 1024 * 1024)?;
-            return Ok(result);
+            return Ok((result, revision));
         }
         let mut warnings = Vec::new();
         let validated = model::validate_result_with_warnings(
@@ -1126,7 +1165,17 @@ impl PluginManager {
         if let Err(e) = &validated {
             crate::native::validation_log(&logs, "error", &e.message, &request_id);
         }
-        validated.map(Transfer::from_json)
+        validated.map(|value| (Transfer::from_json(value), revision))
+    }
+    pub(crate) async fn call_versioned(
+        &self,
+        id: &str,
+        method: &str,
+        params: Value,
+        request_id: String,
+    ) -> Result<(Value, String)> {
+        self.call_scoped_versioned(id, method, Transfer::from_json(params), request_id, false)
+            .await.map(|(value, revision)| (value.json(), revision))
     }
     pub async fn call(
         &self,
@@ -1181,8 +1230,10 @@ impl PluginManager {
             p.entry.methods = None;
             self.sessions.release_plugin(id);
             Self::stop_active_worker(&mut p);
-            if let Err(e) = self.initialize(&mut p, true).await {
-                p.error = Some(e);
+            if p.entry.enabled && p.in_group {
+                if let Err(e) = self.initialize(&mut p, true).await {
+                    p.error = Some(e);
+                }
             }
             (self.info_for(&p), p.worker.is_some())
         };
@@ -1229,7 +1280,7 @@ impl PluginManager {
     pub(crate) async fn network(&self, id: &str) -> Result<Arc<Network>> {
         let p = self.get(id).await?;
         let p = p.lock().await;
-        if !p.entry.enabled {
+        if !p.entry.enabled || !p.in_group {
             return Err(PluginError::new("UNSUPPORTED", "插件已停用"));
         }
         Ok(p.network.clone())
@@ -1240,7 +1291,7 @@ impl PluginManager {
     pub(crate) async fn revision(&self, id: &str) -> Result<String> {
         let p = self.get(id).await?;
         let p = p.lock().await;
-        if !p.entry.enabled {
+        if !p.entry.enabled || !p.in_group {
             return Err(PluginError::cancelled());
         }
         Ok(p.revision.clone())
