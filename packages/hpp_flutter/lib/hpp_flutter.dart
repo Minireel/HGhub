@@ -339,8 +339,32 @@ class Hpp {
   ))['bytes'];
   Future<void> stopPreload(String session) =>
       _send('media.preload.cancel', {'sessionId': session});
-  Future<void> follow(String id,String author,bool on,String request) =>
-      _call(id,'interact.follow',{'authorId':author,'on':on},request);
+  Future<void> reportProgress(
+    EpisodeKey key,
+    String event,
+    double position,
+    double duration,
+  ) => _call(key.plugin, 'progress.report', {
+    'mediaId': key.media,
+    'episodeId': key.episode,
+    'event': event,
+    'positionSec': position,
+    if (duration > 0) 'durationSec': duration,
+  }, requestId());
+  Future<void> interact(
+    String id,
+    String method,
+    String media,
+    bool on,
+    String request, {
+    String? folder,
+  }) => _call(id, method, {
+    'target': {'kind': 'media', 'mediaId': media},
+    'on': on,
+    'folderId': ?folder,
+  }, request);
+  Future<void> follow(String id, String author, bool on, String request) =>
+      _call(id, 'interact.follow', {'authorId': author, 'on': on}, request);
   Future<Json> cloudMedia(
     String id,
     String kind,
@@ -411,6 +435,8 @@ class Hpp {
     'resolverId': ?resolver,
     'resolverHost': ?host,
   });
+  Future<void> rememberResolver(String site, String id) =>
+      _send('resolver.preferences.set', {'host': site, 'pluginId': id});
   Future<void> forgetResolver(String site) =>
       _send('resolver.preferences.set', {'host': site, 'pluginId': null});
   Future<List<Json>> library() async =>
@@ -429,6 +455,8 @@ class Hpp {
   Future<Json> updateState() async => await _send('updates.state', {});
   Future<Json> setPolicy(Json policy) async =>
       await _send('updates.policy.set', policy);
+  Future<Json> tickUpdates() async =>
+      await _send('updates.tick', {'requestId': requestId()});
   Future<Json> startupUpdates() async =>
       await _send('updates.startup', {'requestId': requestId()});
   Future<Json> proxy() async => await _send('proxy.get', {});

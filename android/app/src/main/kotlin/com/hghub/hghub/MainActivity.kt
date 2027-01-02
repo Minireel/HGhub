@@ -2,13 +2,24 @@ package com.hghub.hghub
 
 import android.app.UiModeManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private external fun initializeHpp(application: Context): Boolean
+    private external fun initializeHpp(application: Context, bridge: LoginBridge?): Boolean
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == LoginBridge.REQUEST) LoginBridge.result(resultCode)
+        else super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onDestroy() {
+        LoginBridge.detach(this)
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -19,7 +30,7 @@ class MainActivity : FlutterActivity() {
                     "dataDirectory" -> result.success(filesDir.absolutePath)
                     "openHpp" -> {
                         System.loadLibrary("hpp_flutter")
-                        check(initializeHpp(applicationContext)) { "Cannot initialize the HPP Android context" }
+                        check(initializeHpp(applicationContext, LoginBridge.attach(this))) { "Cannot initialize the HPP Android context" }
                         result.success(filesDir.resolve("hpp").absolutePath)
                     }
                     "accent" -> result.success(

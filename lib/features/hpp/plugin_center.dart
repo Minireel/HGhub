@@ -1,4 +1,5 @@
 import '../../overlays.dart';
+import '../../ui/ui.dart';
 import 'plugin_tools.dart';
 
 import 'dart:ui' show ImageFilter;
@@ -625,28 +626,11 @@ class _CenterState extends State<_Center> {
     overflow: TextOverflow.ellipsis,
     style: TextStyle(color: muted, fontSize: 12),
   );
-  Widget mark(String name, {double size = 34, bool rss = false}) => Container(
-    width: size,
-    height: size,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: config.compact
-          ? Theme.of(context).colorScheme.primaryContainer
-          : wash,
-      borderRadius: radius,
-    ),
-    child: rss
-        ? Icon(LucideIcons.rss, size: size * .48)
-        : Text(
-            name.characters.take(1).toString().toUpperCase(),
-            style: TextStyle(
-              color: config.compact
-                  ? Theme.of(context).colorScheme.onPrimaryContainer
-                  : null,
-              fontWeight: FontWeight.bold,
-              fontSize: size * .46,
-            ),
-          ),
+  Widget mark(String name, {double size = 34, bool rss = false}) => HGSourceMark(
+    name,
+    size: size,
+    rss: rss,
+    tonal: config.compact,
   );
   Widget item(
     String name,
@@ -705,27 +689,16 @@ class _CenterState extends State<_Center> {
   }
 
   Widget tabs() {
+    final installedLabel = '已安装  ${config.plugins.length}';
+    final subscribedLabel = '订阅  ${feeds.length}';
     if (config.compact) {
-      return Row(
-        children: [
-          for (final sub in [false, true])
-            TextButton(
-              onPressed: busy ? null : () => switchTab(sub),
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.only(right: 18),
-              ),
-              child: Text(
-                sub ? '订阅  ${feeds.length}' : '已安装  ${config.plugins.length}',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: subscribed == sub
-                      ? FontWeight.w700
-                      : FontWeight.w500,
-                  color: subscribed == sub ? ink : muted,
-                ),
-              ),
-            ),
-        ],
+      return Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 10),
+        child: HGSegments(
+          [installedLabel, subscribedLabel],
+          subscribed ? subscribedLabel : installedLabel,
+          busy ? null : (v) => switchTab(v == subscribedLabel),
+        ),
       );
     }
     return ClipRRect(
@@ -976,12 +949,14 @@ class _CenterState extends State<_Center> {
       ),
       if (!config.compact)
         IconButton(
-          tooltip: '切换明暗',
+          tooltip: Theme.of(context).brightness == Brightness.dark
+              ? '切换浅色'
+              : '切换深色',
           onPressed: config.toggle,
           icon: Icon(
             Theme.of(context).brightness == Brightness.dark
-                ? LucideIcons.moon
-                : LucideIcons.sun,
+                ? LucideIcons.sun
+                : LucideIcons.moon,
             size: 19,
           ),
         ),
@@ -1056,88 +1031,129 @@ class _CenterState extends State<_Center> {
             child: SelectableText(p.data['error']['message']),
           ),
         const SizedBox(height: 22),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            action(
-              Icons.fact_check_outlined,
-              '插件自检',
-              () => showHGDialog<void>(
-                context: context,
-                builder: (_) => PluginSelfTest(host: host, plugin: p),
-              ),
-            ),
-            if (p.supports('endpoints.list'))
-              action(
-                LucideIcons.route,
-                '站点线路',
-                () => tools(p, PluginTool.endpoints),
-              ),
-            if (p.supports('auth.getMethods') && p.supports('auth.submit'))
-              action(
-                LucideIcons.userRound,
-                '插件账号',
-                () => tools(p, PluginTool.auth),
-              ),
-            if (p.supports('ui.getActions') && p.supports('ui.submit'))
-              action(
-                LucideIcons.panelsTopLeft,
-                '插件操作',
-                () => tools(p, PluginTool.ui),
-              ),
-            if ((meta['settings'] as List?)?.isNotEmpty == true)
-              action(
-                LucideIcons.slidersHorizontal,
-                '插件设置',
-                () => run(() async {
-                  await settings(p);
-                  if (mounted) await config.reload();
-                }),
-              ),
-            action(
-              LucideIcons.scrollText,
-              '运行日志',
-              () => tools(p, PluginTool.logs),
-            ),
-            if (meta['homepage'] case final String link when link.isNotEmpty)
-              action(
-                LucideIcons.externalLink,
-                '主页',
-                () => run(() => openPluginLink(link)),
-              ),
-            if (p.data['canRestore'] == true)
-              action(
-                LucideIcons.undo2,
-                '恢复上一版',
-                () => run(() async {
-                  if (await confirm(
-                        '恢复 ${p.name} 的上一版？',
-                        '将替换当前插件文件，保留本地数据。',
-                        '恢复上一版',
-                      ) &&
-                      mounted) {
-                    await host.restore(p.id);
+        Builder(
+          builder: (context) {
+            final primaryActions = <Widget>[
+              if (p.supports('auth.getMethods') && p.supports('auth.submit'))
+                action(
+                  LucideIcons.userRound,
+                  '插件账号',
+                  () => tools(p, PluginTool.auth),
+                ),
+              if (p.supports('endpoints.list'))
+                action(
+                  LucideIcons.route,
+                  '站点线路',
+                  () => tools(p, PluginTool.endpoints),
+                ),
+              if ((meta['settings'] as List?)?.isNotEmpty == true)
+                action(
+                  LucideIcons.slidersHorizontal,
+                  '插件设置',
+                  () => run(() async {
+                    await settings(p);
+                    if (mounted) await config.reload();
+                  }),
+                ),
+              if (p.supports('ui.getActions') && p.supports('ui.submit'))
+                action(
+                  LucideIcons.panelsTopLeft,
+                  '插件操作',
+                  () => tools(p, PluginTool.ui),
+                ),
+              if (p.data['error'] != null)
+                action(
+                  LucideIcons.refreshCw,
+                  '重新加载',
+                  () => run(() async {
+                    await host.retry(p.id);
                     await config.reload();
-                    await readFeeds();
-                  }
-                }),
+                  }),
+                ),
+            ];
+            Widget maintenanceRow(
+              IconData icon,
+              String label,
+              VoidCallback tap,
+            ) => HGPress(
+              radius: 0,
+              shape: const RoundedRectangleBorder(),
+              pressScale: 1,
+              onTap: busy ? null : tap,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              child: Row(
+                children: [
+                  Icon(icon, size: 17, color: ink),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  Icon(LucideIcons.chevronRight, size: 15, color: muted),
+                ],
               ),
-            if (p.data['error'] != null)
-              action(
-                LucideIcons.refreshCw,
-                '重新加载',
-                () => run(() async {
-                  await host.retry(p.id);
-                  await config.reload();
-                }),
-              ),
-            action(
-              LucideIcons.arrowDownToLine,
-              '检查更新',
-              () => run(() => updatePlugin(p)),
-            ),
-          ],
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (primaryActions.isNotEmpty) ...[
+                  Wrap(spacing: 8, runSpacing: 8, children: primaryActions),
+                  const SizedBox(height: 16),
+                ],
+                HGSegmentedGroup(
+                  children: [
+                    maintenanceRow(
+                      LucideIcons.arrowDownToLine,
+                      '检查更新',
+                      () => run(() => updatePlugin(p)),
+                    ),
+                    maintenanceRow(
+                      LucideIcons.clipboardCheck,
+                      '插件自检',
+                      () => showHGDialog<void>(
+                        context: context,
+                        builder: (_) => PluginSelfTest(host: host, plugin: p),
+                      ),
+                    ),
+                    maintenanceRow(
+                      LucideIcons.scrollText,
+                      '运行日志',
+                      () => tools(p, PluginTool.logs),
+                    ),
+                    if (meta['homepage'] case final String link
+                        when link.isNotEmpty)
+                      maintenanceRow(
+                        LucideIcons.externalLink,
+                        '主页',
+                        () => run(() => openPluginLink(link)),
+                      ),
+                    if (p.data['canRestore'] == true)
+                      maintenanceRow(
+                        LucideIcons.undo2,
+                        '恢复上一版',
+                        () => run(() async {
+                          if (await confirm(
+                                '恢复 ${p.name} 的上一版？',
+                                '将替换当前插件文件，保留本地数据。',
+                                '恢复上一版',
+                              ) &&
+                              mounted) {
+                            await host.restore(p.id);
+                            await config.reload();
+                            await readFeeds();
+                          }
+                        }),
+                      ),
+                  ],
+                ),
+              ],
+            );
+          },
         ),
         if (update != null)
           ListTile(
@@ -1180,7 +1196,13 @@ class _CenterState extends State<_Center> {
         const SizedBox(height: 28),
         Container(
           padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(color: wash, borderRadius: radius),
+          decoration: ShapeDecoration(
+            color: HGSurface.card(context),
+            shape: hgShape(
+              HGRadius.card,
+              side: BorderSide(color: HGSurface.outline(context), width: .5),
+            ),
+          ),
           child: Column(
             children: [
               info('标识', p.id),
@@ -1201,7 +1223,6 @@ class _CenterState extends State<_Center> {
                               'media': '媒体',
                               'catalog': '分类',
                               'feed': '信息流',
-                              'articles': '图文',
                               'interact': '互动',
                               'library': '云片库',
                               'progress': '进度',
@@ -1382,10 +1403,14 @@ class _CenterState extends State<_Center> {
     final compactList =
         config.compact && (subscribed ? feedId == null : pluginId == null);
     final content = Material(
-      color: config.compact
-          ? Colors.transparent
-          : Theme.of(context).colorScheme.surface,
-      borderRadius: BorderRadius.circular(12),
+      color: config.compact ? Colors.transparent : HGSurface.page(context),
+      shape: config.compact
+          ? null
+          : hgShape(
+              HGRadius.card,
+              side: BorderSide(color: HGSurface.outline(context), width: .75),
+            ),
+      clipBehavior: config.compact ? Clip.none : Clip.antiAlias,
       child: Padding(
         padding: config.compact
             ? const EdgeInsets.fromLTRB(0, 4, 0, 0)

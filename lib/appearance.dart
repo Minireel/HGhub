@@ -50,6 +50,10 @@ ColorScheme hubColors({
       onPrimaryContainer: fg,
       surface: base,
       onSurface: fg,
+      surfaceContainerLowest: dark ? const Color(0xff141416) : white,
+      surfaceContainerLow: dark
+          ? const Color(0xff212124)
+          : const Color(0xfff4f3f0),
       surfaceContainer: Color.alphaBlend(fg.withValues(alpha: .052), base),
       surfaceContainerHigh: dark ? const Color(0xff29292c) : white,
       onSurfaceVariant: dark ? Colors.white70 : Colors.black54,
@@ -99,42 +103,38 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
           child: Semantics(
             selected: selected,
             button: true,
-            child: Material(
-              color: selected
+            child: HGPress(
+              radius: 14,
+              haptic: true,
+              fill: selected
                   ? colors.primaryContainer
-                  : colors.surfaceContainerHigh,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(
-                  color: selected ? colors.primary : Colors.transparent,
-                  width: 1.5,
-                ),
+                  : HGSurface.subtle(context),
+              border: BorderSide(
+                color: selected ? colors.primary : Colors.transparent,
+                width: 1.5,
               ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onTap,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 46),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (icon != null) ...[icon, const SizedBox(width: 6)],
-                      Flexible(
-                        child: Text(
-                          name,
-                          style: TextStyle(
-                            color: selected
-                                ? colors.onPrimaryContainer
-                                : colors.onSurface,
-                            fontSize: 14,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 46),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    if (icon != null) ...[icon, const SizedBox(width: 6)],
+                    Flexible(
+                      child: Text(
+                        name,
+                        style: TextStyle(
+                          color: selected
+                              ? colors.onPrimaryContainer
+                              : colors.onSurface,
+                          fontSize: 14,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),

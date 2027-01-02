@@ -61,3 +61,38 @@ async fn public_authoring_example_runs_in_real_host() {
     );
     assert_eq!(playback["streams"][0]["format"], "progressive");
 }
+#[tokio::test]
+async fn http_media_depends_only_on_host_mode() {
+    let example = include_str!("../../../examples/plugin-hello.js");
+    for (strict, legacy) in [(true, "true"), (false, "false"), (false, "")] {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = PluginManager::with_mode(dir.path().into(), Some(strict)).unwrap();
+        let code = if legacy.is_empty() {
+            example.to_owned()
+        } else {
+            example.replace(
+                "protocol: 1,",
+                &format!("protocol: 1, allowInsecureHttp: {legacy},"),
+            )
+        };
+        manager.import_code(code, None, false).await.unwrap();
+        let url = "http://media.example.com/owned.mp4";
+        manager
+            .settings_set("example.hello", "videoUrl".into(), json!(url))
+            .await
+            .unwrap();
+        let result = manager
+            .call(
+                "example.hello",
+                "media.resolvePlayback",
+                json!({"episodeId":"first"}),
+                "mode".into(),
+            )
+            .await;
+        if strict {
+            assert!(result.is_err());
+        } else {
+            assert_eq!(result.unwrap()["streams"][0]["url"], url);
+        }
+    }
+}

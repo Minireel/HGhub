@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../ui/ui.dart';
 import 'catalog_showcase.dart';
 
 ({double width, SliverGridDelegateWithFixedCrossAxisCount delegate}) posterGrid(
@@ -153,11 +154,10 @@ class MediaResults {
       caption: _caption(item),
       image: url == null
           ? placeholder
-          : Image.network(
-              url,
+          : HGCoverImage(
+              url: url,
+              placeholder: placeholder,
               cacheWidth: 400,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => placeholder,
             ),
       open: open,
     );
@@ -181,88 +181,82 @@ class MediaResults {
         ),
       ),
     );
-    return Material(
+    return HGPress(
       key: ValueKey((plugin.id, item['id'])),
-      color: compact
-          ? Colors.transparent
-          : ink.withValues(
-              alpha: Theme.of(context).brightness == Brightness.dark
-                  ? 0.082
-                  : 0.055,
-            ),
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: compact
-              ? EdgeInsets.zero
-              : const EdgeInsets.fromLTRB(5, 5, 5, 0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      url == null
-                          ? fallback
-                          : Image.network(
-                              url,
-                              fit: BoxFit.cover,
-                              cacheWidth: 400,
-                              errorBuilder: (_, _, _) => fallback,
-                            ),
+      radius: HGRadius.poster,
+      pressScale: .97,
+      fill: compact ? Colors.transparent : HGSurface.card(context),
+      border: compact
+          ? null
+          : BorderSide(color: HGSurface.outline(context), width: .5),
+      padding: compact
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(5, 5, 5, 0),
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ClipPath(
+              clipper: ShapeBorderClipper(
+                shape: hgShape(compact ? HGRadius.poster : 9),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  url == null
+                      ? fallback
+                      : HGCoverImage(
+                          url: url,
+                          placeholder: fallback,
+                          cacheWidth: 400,
+                        ),
 
-                      if (item['badge'] case final String badge)
-                        Positioned(
-                          top: 6,
-                          right: 6,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: .72),
-                              borderRadius: BorderRadius.circular(7),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 3,
-                              ),
-                              child: Text(
-                                badge,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
+                  if (item['badge'] case final String badge)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: .72),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            badge,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                ),
+                      ),
+                    ),
+                ],
               ),
-              Padding(
-                padding: compact
-                    ? const EdgeInsets.fromLTRB(1, 6, 1, 2)
-                    : const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-                child: Text(
-                  item['title'],
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.45,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
+          Padding(
+            padding: compact
+                ? const EdgeInsets.fromLTRB(1, 6, 1, 2)
+                : const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            child: Text(
+              item['title'],
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                height: 1.45,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

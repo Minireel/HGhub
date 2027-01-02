@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../skeleton.dart';
 import '../../overlays.dart';
+import '../../ui/ui.dart';
 
 class CatalogHeader extends StatelessWidget {
   const CatalogHeader({
@@ -34,37 +35,49 @@ class CatalogHeader extends StatelessWidget {
           Expanded(
             child: Align(
               alignment: Alignment.centerRight,
-              child: PopupMenuButton<int>(
+              child: HGPress(
                 tooltip: '切换片源',
-                position: PopupMenuPosition.under,
-                popUpAnimationStyle: hgMenuMotion(context),
-                onSelected: (index) {
-                  if (index != current) select?.call(index);
+                radius: 20,
+                haptic: true,
+                fill: HGSurface.card(context),
+                border: BorderSide(
+                  color: HGSurface.outline(context),
+                  width: .6,
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                onTap: () async {
+                  final picked = await showSourcePickerSheet(
+                    context: context,
+                    title: '切换片源',
+                    names: names,
+                    current: current,
+                  );
+                  if (picked != null && picked != current) {
+                    select?.call(picked);
+                  }
                 },
-                itemBuilder: (_) => [
-                  for (final (index, name) in names.indexed)
-                    hgMenuItem(index, name, selected: current == index),
-                ],
-                child: SizedBox(
-                  height: 48,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          names[current],
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HGSourceMark(names[current], size: 22),
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        names[current],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 5),
-                      const Icon(LucideIcons.chevronDown, size: 16),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(LucideIcons.chevronDown, size: 15),
+                  ],
                 ),
               ),
             ),
@@ -769,15 +782,16 @@ class CatalogPoster extends StatelessWidget {
   final VoidCallback open;
 
   @override
-  Widget build(BuildContext context) => InkWell(
+  Widget build(BuildContext context) => HGPress(
     onTap: open,
-    borderRadius: BorderRadius.circular(10),
+    radius: HGRadius.poster,
+    pressScale: .97,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+          child: ClipPath(
+            clipper: ShapeBorderClipper(shape: hgShape(HGRadius.poster)),
             child: image,
           ),
         ),

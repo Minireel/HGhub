@@ -333,7 +333,15 @@ class _HomeFeedState extends State<HomeFeed> {
         return;
       }
       setState(
-        () => current = PlaybackSession(host, key, item, media, prior, title),
+        () => current = PlaybackSession(
+          host,
+          key,
+          item,
+          media,
+          prior,
+          title,
+          reportProgress: work.plugin.supports('progress.report'),
+        ),
       );
     } catch (e) {
       if (request == id) setState(() => failure = e.toString());

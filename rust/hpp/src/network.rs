@@ -1,5 +1,4 @@
 use crate::{
-    model::Meta,
     network_policy,
     store::{atomic_write, now},
     wire::Transfer,
@@ -61,7 +60,6 @@ impl CookieJars {
 }
 
 pub struct Network {
-    pub meta: Meta,
     pub strict_override: Option<bool>,
     jar: Mutex<CookieJars>,
     jar_path: PathBuf,
@@ -90,7 +88,6 @@ impl Network {
     }
 
     pub fn new(
-        meta: Meta,
         dir: PathBuf,
         strict: Option<bool>,
         cooldown: Arc<Mutex<HashMap<String, Instant>>>,
@@ -116,7 +113,6 @@ impl Network {
             CookieJars::default()
         };
         Ok(Self {
-            meta,
             strict_override: strict,
             jar: Mutex::new(jar),
             jar_path,
@@ -133,8 +129,11 @@ impl Network {
             .unwrap_or_else(network_policy::strict_security)
     }
     pub fn target(&self, raw: &str) -> Result<Url> {
-        crate::model::url(raw, self.meta.allow_insecure_http, false)?;
-        network_policy::parse_target_with_mode(raw, self.strict())
+        Self::parse_target(raw, self.strict())
+    }
+    fn parse_target(raw: &str, strict: bool) -> Result<Url> {
+        crate::model::url(raw, true, false)?;
+        network_policy::parse_target_with_mode(raw, strict)
             .map_err(|e| PluginError::new("NETWORK", e))
     }
     fn matches(c: &SavedCookie, u: &Url) -> bool {
@@ -222,8 +221,8 @@ impl Network {
     ) -> Result<()> {
         let initial = self.target(initial)?;
         let final_url = self.target(final_url)?;
-        if initial.scheme() != "https" || initial.origin() != final_url.origin() {
-            return Err(PluginError::invalid("网页登录必须在起始 HTTPS origin 完成"));
+        if initial.origin() != final_url.origin() {
+            return Err(PluginError::invalid("网页登录必须在起始 origin 完成"));
         }
         if values.len() > 3000 {
             return Err(PluginError::invalid("网页登录 Cookie 数量无效"));
@@ -264,7 +263,11 @@ impl Network {
         Ok(())
     }
     pub fn cookies(&self, op: &str, p: Value) -> Result<Value> {
-        let u = p["url"].as_str().map(|s| self.target(s)).transpose()?;
+        // Logout must still clear local state after the user re-enables strict mode.
+        let u = p["url"]
+            .as_str()
+            .map(|raw| Self::parse_target(raw, op != "clear" && self.strict()))
+            .transpose()?;
         match op {
             "get" => {
                 let u = u.ok_or_else(|| PluginError::invalid("缺少 Cookie URL"))?;
@@ -491,7 +494,7 @@ impl Network {
                     .collect::<std::collections::BTreeMap<_, _>>()),
             );
         }
-        let key = format!("{}:{}", crate::proxy::generation(), key);
+        let key = format!("{}:{}:{}", crate::proxy::generation(), self.strict(), key);
         let mut old = None;
         if eligible {
             if let Some(entry) = self.cache.lock().unwrap().get(&key) {

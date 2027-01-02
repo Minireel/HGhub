@@ -259,9 +259,6 @@ fn resolve_entry(
 impl PluginManager {
     fn distribution_network(&self) -> Result<Network> {
         Network::new(
-            Meta::parse(
-                json!({"id":"host.distribution","name":"插件分发","version":"0.0.1","protocol":1,"allowInsecureHttp":true}),
-            )?,
             self.root.join(".distribution"),
             self.strict,
             self.cooldown.clone(),

@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble, PathMetric;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:path_drawing/path_drawing.dart';
 import 'package:xml/xml.dart';
 
@@ -26,6 +27,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'preferences.dart';
 import 'skeleton.dart';
 import 'browse_scroll.dart';
+import 'ui/ui.dart';
 import 'features/hpp/catalog_showcase.dart';
 import 'overlays.dart';
 import 'features/hpp/search.dart';
@@ -210,6 +212,19 @@ class _HubAppState extends State<HubApp> with WidgetsBindingObserver {
         scaffoldBackgroundColor: Colors.transparent,
         popupMenuTheme: hgMenuTheme(dark)
             .copyWith(color: scheme.surfaceContainerHigh),
+        switchTheme: SwitchThemeData(
+          trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+          trackColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? scheme.primary
+                : scheme.onSurface.withValues(alpha: .18),
+          ),
+          thumbColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected)
+                ? scheme.onPrimary
+                : scheme.surfaceContainerLowest,
+          ),
+        ),
         splashFactory: NoSplash.splashFactory,
       ),
       home: Startup(
@@ -244,19 +259,16 @@ Widget button(
   double pad = 0,
   double radius = 10,
   Color? fill,
-}) {
-  final b = Material(
-    color: fill ?? Colors.transparent,
-    borderRadius: BorderRadius.circular(radius),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: tap,
-      hoverColor: const Color(0x22888888),
-      child: Padding(padding: EdgeInsets.all(pad), child: child),
-    ),
-  );
-  return hint == null ? b : Tooltip(message: hint, child: b);
-}
+}) => HGPress(
+  onTap: tap,
+  tooltip: hint,
+  padding: EdgeInsets.all(pad),
+  radius: radius,
+  shape: radius == 0 ? const RoundedRectangleBorder() : null,
+  fill: fill,
+  pressScale: radius == 0 ? 1 : .97,
+  child: child,
+);
 
 Widget icon(
   IconData data,
@@ -297,7 +309,56 @@ class Preview extends StatefulWidget {
   State<Preview> createState() => _PreviewState();
 }
 
-class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
+mixin _PluginUpdates<T extends StatefulWidget> on State<T> {
+  Timer? _tick;
+  int revision = 0;
+
+  Future<void> scheduleUpdates(
+    Hpp host,
+    FutureOr<void> Function() reload, {
+    bool startup = true,
+  }) async {
+    try {
+      final state = await (startup
+          ? host.startupUpdates()
+          : host.tickUpdates());
+      if (mounted && state['changed'] == true) await reload();
+    } on PluginFailure catch (e) {
+      if (startup && mounted) {
+        showHGDialog<void>(
+          context: context,
+          builder: (c) => HGDialog(
+            title: const Text('插件更新失败'),
+            content: Text('$e'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: const Text('关闭'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        debugPrint('插件更新失败 $e');
+      }
+    }
+    if (mounted) {
+      _tick = Timer(
+        const Duration(seconds: 5),
+        () => scheduleUpdates(host, reload, startup: false),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+}
+
+class _PreviewState extends State<Preview>
+    with SingleTickerProviderStateMixin, _PluginUpdates {
   late final expand = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 500),
@@ -311,7 +372,6 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
   int? movie;
   PlaybackSession? session;
   Hpp? host;
-  int revision = 0;
   String? hostError;
 
   @override
@@ -343,26 +403,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
         return;
       }
       setState(() => host = ready);
-      try {
-        final updates = await ready.startupUpdates();
-        if (mounted && updates['changed'] == true) setState(() => revision++);
-      } catch (e) {
-        if (mounted) {
-          showHGDialog<void>(
-            context: context,
-            builder: (c) => HGDialog(
-              title: const Text('插件更新失败'),
-              content: Text('$e'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(c),
-                  child: const Text('关闭'),
-                ),
-              ],
-            ),
-          );
-        }
-      }
+      scheduleUpdates(ready, () => setState(() => revision++));
     } catch (e) {
       if (mounted) setState(() => hostError = e.toString());
     }
@@ -483,10 +524,14 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                           Offstage(
                             key: ValueKey(section),
                             offstage: section != last || t == 0 || player,
-                            child: ExcludeFocus(
-                              excluding: page != section || player,
-                              child: TickerMode(
-                                enabled: page == section && !player,
+                            child: AnimatedOpacity(
+                              opacity: page == section && !player ? 1 : 0,
+                              duration: hgMotion(context, 160),
+                              curve: Curves.easeOutCubic,
+                              child: ExcludeFocus(
+                                excluding: page != section || player,
+                                child: TickerMode(
+                                  enabled: page == section && !player,
                                 child: OverflowBox(
                                   minWidth: math.max(850, w),
                                   maxWidth: math.max(850, w),
@@ -574,6 +619,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                               ),
                             ),
                           ),
+                        ),
                         if (visited.contains(0))
                           Offstage(
                             key: const ValueKey('home'),
@@ -602,6 +648,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                                                 )
                                               : HomeFeed(
                                                   key: ValueKey((
+                                                    revision,
                                                     preferences.complete,
                                                     preferences.homeMode,
                                                     preferences.homeIds.join(
@@ -778,12 +825,7 @@ class _DesktopNavigation extends StatefulWidget {
 
 class _DesktopNavigationState extends State<_DesktopNavigation>
     with SingleTickerProviderStateMixin {
-  late final reveal = AnimationController(
-    vsync: this,
-    value: 1,
-    duration: const Duration(milliseconds: 350),
-    reverseDuration: const Duration(milliseconds: 260),
-  );
+  late final reveal = AnimationController.unbounded(vsync: this, value: 1);
   Timer? hide;
   bool hovering = false;
   bool focused = false;
@@ -805,25 +847,32 @@ class _DesktopNavigationState extends State<_DesktopNavigation>
     }
   }
 
+  void _animateReveal(double target) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      reveal.value = target;
+      return;
+    }
+    reveal.animateWith(
+      SpringSimulation(
+        HGSpring.gentle,
+        reveal.value,
+        target,
+        reveal.velocity,
+      ),
+    );
+  }
+
   void scheduleHide([int milliseconds = 1800]) {
     hide?.cancel();
     if (widget.page != 0 || hovering || focused) return;
     hide = Timer(Duration(milliseconds: milliseconds), () {
-      if (MediaQuery.disableAnimationsOf(context)) {
-        reveal.value = 0;
-      } else {
-        reveal.reverse();
-      }
+      if (mounted) _animateReveal(0);
     });
   }
 
   void show() {
     hide?.cancel();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      reveal.value = 1;
-    } else {
-      reveal.forward();
-    }
+    _animateReveal(1);
   }
 
   @override
@@ -855,9 +904,9 @@ class _DesktopNavigationState extends State<_DesktopNavigation>
             widget.expand.value,
           );
           double mix(double a, double b) => lerpDouble(a, b, t)!;
-          final progress = reveal.value;
-          final stretch = const Cubic(.28, -.18, .22, 1.16).transform(progress);
-          final spread = const Cubic(.36, 0, .25, 1.22).transform(progress);
+          final progress = reveal.value.clamp(0.0, 1.0);
+          final stretch = progress;
+          final spread = reveal.value.clamp(0.0, 1.06);
           final icons = const Interval(
             .31,
             .83,

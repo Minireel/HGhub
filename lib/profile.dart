@@ -215,7 +215,9 @@ class _ProfileState extends State<Profile> {
 
       if (widget.compact) {
         final checked = selected.contains(keyOf(e));
-        return InkWell(
+        return HGPress(
+          radius: HGRadius.poster,
+          pressScale: .97,
           onTap: managing
               ? () => setState(() {
                   if (checked) {
@@ -231,8 +233,10 @@ class _ProfileState extends State<Profile> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                child: ClipPath(
+                  clipper: ShapeBorderClipper(
+                    shape: hgShape(HGRadius.poster),
+                  ),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -247,43 +251,77 @@ class _ProfileState extends State<Profile> {
                       else
                         Icon(available ? LucideIcons.film : LucideIcons.unplug),
                       Positioned(
-                        top: 0,
-                        right: 0,
+                        top: 6,
+                        right: 6,
                         child: managing
-                            ? Padding(
-                                padding: const EdgeInsets.all(8),
+                            ? Container(
+                                width: 26,
+                                height: 26,
+                                decoration: BoxDecoration(
+                                  color: checked
+                                      ? Theme.of(context).colorScheme.primary
+                                      : Colors.black.withValues(alpha: .46),
+                                  shape: BoxShape.circle,
+                                ),
                                 child: Icon(
                                   checked
-                                      ? Icons.check_circle
-                                      : Icons.circle_outlined,
-                                  color: white,
-                                  shadows: const [Shadow(blurRadius: 6)],
+                                      ? LucideIcons.check
+                                      : LucideIcons.circle,
+                                  size: 15,
+                                  color: checked
+                                      ? Theme.of(context).colorScheme.onPrimary
+                                      : white,
                                 ),
                               )
-                            : IconButton(
-                                tooltip: e['favorite'] ? '取消收藏' : '收藏',
-                                onPressed: toggleFavorite,
-                                icon: Icon(
-                                  e['favorite'] ? Icons.star : LucideIcons.star,
-                                  size: 18,
-                                  color: white,
-                                  shadows: const [Shadow(blurRadius: 6)],
+                            : Tooltip(
+                                message: e['favorite'] ? '取消收藏' : '收藏',
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: toggleFavorite,
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: .44,
+                                      ),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Colors.white.withValues(
+                                          alpha: .16,
+                                        ),
+                                        width: .5,
+                                      ),
+                                    ),
+                                    child: Icon(
+                                      e['favorite']
+                                          ? Icons.star
+                                          : LucideIcons.star,
+                                      size: 15,
+                                      color: e['favorite']
+                                          ? const Color(0xffffd166)
+                                          : white,
+                                    ),
+                                  ),
                                 ),
                               ),
                       ),
                       if (duration > 0)
                         Positioned(
-                          bottom: 0,
-                          left: 0,
-                          right: 0,
-                          child: LinearProgressIndicator(
-                            value: (last!['positionSec'] / duration).clamp(
-                              0.0,
-                              1.0,
+                          bottom: 6,
+                          left: 6,
+                          right: 6,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: LinearProgressIndicator(
+                              value: (last!['positionSec'] / duration).clamp(
+                                0.0,
+                                1.0,
+                              ),
+                              minHeight: 3,
+                              color: white,
+                              backgroundColor: Colors.black45,
                             ),
-                            minHeight: 3,
-                            color: white,
-                            backgroundColor: Colors.black38,
                           ),
                         ),
                     ],
@@ -307,89 +345,90 @@ class _ProfileState extends State<Profile> {
           ),
         );
       }
-      return Material(
-        color: shade,
-        borderRadius: BorderRadius.circular(12),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: available ? () => open(e, plugin) : null,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                if (page == 2)
-                  Checkbox(
-                    value: selected.contains(keyOf(e)),
-                    onChanged: (v) => setState(() {
-                      if (v!) {
-                        selected.add(keyOf(e));
-                      } else {
-                        selected.remove(keyOf(e));
-                      }
-                    }),
+      return HGPress(
+        radius: 14,
+        fill: HGSurface.card(context),
+        border: BorderSide(color: HGSurface.outline(context), width: .5),
+        padding: const EdgeInsets.all(12),
+        pressScale: .99,
+        onTap: available ? () => open(e, plugin) : null,
+        child: Row(
+          children: [
+            if (page == 2)
+              Checkbox(
+                value: selected.contains(keyOf(e)),
+                onChanged: (v) => setState(() {
+                  if (v!) {
+                    selected.add(keyOf(e));
+                  } else {
+                    selected.remove(keyOf(e));
+                  }
+                }),
+              ),
+            if (available && item['cover'] != null)
+              _LibraryCover(
+                host: widget.host,
+                plugin: plugin.id,
+                cover: item['cover'],
+                key: ValueKey(keyOf(e)),
+              )
+            else
+              SizedBox(
+                width: 58,
+                height: 78,
+                child: Icon(
+                  available ? LucideIcons.film : LucideIcons.unplug,
+                ),
+              ),
+            gap,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  label(item['title'], 16, bold: true),
+                  const SizedBox(height: 8),
+                  label(
+                    [
+                      plugin?.name ?? e['pluginId'],
+                      if (!available) '来源不可用',
+                      if (last != null)
+                        last['completed'] == true ? '已看完' : '已看至 $at',
+                    ].join('  ·  '),
+                    13,
+                    color: Theme.of(context).hintColor,
                   ),
-                if (available && item['cover'] != null)
-                  _LibraryCover(
-                    host: widget.host,
-                    plugin: plugin.id,
-                    cover: item['cover'],
-                    key: ValueKey(keyOf(e)),
-                  )
-                else
-                  SizedBox(
-                    width: 58,
-                    height: 78,
-                    child: Icon(
-                      available ? LucideIcons.film : LucideIcons.unplug,
-                    ),
-                  ),
-                gap,
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      label(item['title'], 16, bold: true),
-                      const SizedBox(height: 8),
-                      label(
-                        [
-                          plugin?.name ?? e['pluginId'],
-                          if (!available) '来源不可用',
-                          if (last != null)
-                            last['completed'] == true ? '已看完' : '已看至 $at',
-                        ].join('  ·  '),
-                        13,
-                        color: Theme.of(context).hintColor,
-                      ),
-                      if (duration > 0) ...[
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: 180,
-                          child: LinearProgressIndicator(
-                            value: (last!['positionSec'] / duration).clamp(
-                              0.0,
-                              1.0,
-                            ),
-                            minHeight: 3,
-                            color: Theme.of(context).colorScheme.onSurface,
-                            backgroundColor: shade,
+                  if (duration > 0) ...[
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: 180,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          value: (last!['positionSec'] / duration).clamp(
+                            0.0,
+                            1.0,
                           ),
+                          minHeight: 3,
+                          color: Theme.of(context).colorScheme.primary,
+                          backgroundColor: shade,
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: e['favorite'] ? '取消收藏' : '收藏',
-                  icon: Icon(
-                    e['favorite'] ? Icons.star : LucideIcons.star,
-                    size: 20,
-                  ),
-                  onPressed: toggleFavorite,
-                ),
-                if (available) const Icon(LucideIcons.chevronRight, size: 18),
-              ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
+            IconButton(
+              tooltip: e['favorite'] ? '取消收藏' : '收藏',
+              icon: Icon(
+                e['favorite'] ? Icons.star : LucideIcons.star,
+                size: 20,
+                color: e['favorite'] ? const Color(0xffffb703) : null,
+              ),
+              onPressed: toggleFavorite,
+            ),
+            if (available) const Icon(LucideIcons.chevronRight, size: 18),
+          ],
         ),
       );
     }
@@ -490,43 +529,77 @@ class _ProfileState extends State<Profile> {
           ),
           if (MediaQuery.orientationOf(context) == Orientation.portrait)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Row(
-                children: [
-                  for (final (name, count) in [
-                    ('在看', watching),
-                    ('看完', watched),
-                    ('收藏', favorites),
-                  ])
-                    Expanded(
-                      child: Column(
-                        spacing: 4,
-                        children: [
-                          if (entries == null && error == null)
-                            const SizedBox(
-                              height: 32,
-                              child: Center(
-                                child: Skeleton(
-                                  child: Bone(width: 32, height: 20),
+              padding: const EdgeInsets.only(top: 10, bottom: 10),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: HGSurface.card(context),
+                  shape: hgShape(
+                    HGRadius.card,
+                    side: dark
+                        ? BorderSide(
+                            color: HGSurface.outline(context),
+                            width: .5,
+                          )
+                        : BorderSide.none,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 12,
+                    horizontal: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      for (final (targetPage, name, count) in [
+                        (2, '在看', watching),
+                        (2, '看完', watched),
+                        (1, '收藏', favorites),
+                      ])
+                        Expanded(
+                          child: HGPress(
+                            radius: 12,
+                            haptic: true,
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            onTap: () => setState(() {
+                              page = targetPage;
+                              selected.clear();
+                              managing = false;
+                            }),
+                            child: Column(
+                              spacing: 3,
+                              children: [
+                                if (entries == null && error == null)
+                                  const SizedBox(
+                                    height: 30,
+                                    child: Center(
+                                      child: Skeleton(
+                                        child: Bone(width: 32, height: 20),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  label(
+                                    entries == null ? '–' : '$count',
+                                    22,
+                                    bold: true,
+                                  ),
+                                label(
+                                  name,
+                                  12,
+                                  color: fg.withValues(alpha: .6),
                                 ),
-                              ),
-                            )
-                          else
-                            label(
-                              entries == null ? '–' : '$count',
-                              23,
-                              bold: true,
+                              ],
                             ),
-                          label(name, 12, color: fg.withValues(alpha: .6)),
-                        ],
-                      ),
-                    ),
-                ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           if (widget.manage case final manage?)
             Padding(
-              padding: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.only(bottom: 10),
               child: _PluginEntry(
                 count: entries == null
                     ? null
@@ -541,58 +614,69 @@ class _ProfileState extends State<Profile> {
                 onTap: manage,
               ),
             ),
-          Row(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final (i, name) in [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Builder(
+                    builder: (context) {
+                      final tabs = [
                         (2, '历史'),
                         (1, '收藏'),
                         if (cloudSources.isNotEmpty) (4, '云端片库'),
                         (3, '设置'),
-                      ])
-                        TextButton(
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.only(right: 18),
-                            minimumSize: const Size(0, 48),
-                          ),
-                          onPressed: () => setState(() {
-                            page = i;
+                      ];
+                      final currentLabel =
+                          tabs.where((t) => t.$1 == page).firstOrNull?.$2 ??
+                          tabs.first.$2;
+                      return HGSegments(
+                        [for (final t in tabs) t.$2],
+                        currentLabel,
+                        (label) {
+                          final next = tabs
+                              .firstWhere((t) => t.$2 == label)
+                              .$1;
+                          if (next == page) return;
+                          HapticFeedback.selectionClick();
+                          setState(() {
+                            page = next;
                             selected.clear();
                             managing = false;
-                          }),
-                          child: label(
-                            name,
-                            16,
-                            bold: page == i,
-                            color: page == i
-                                ? Theme.of(context).colorScheme.primary
-                                : fg.withValues(alpha: .52),
-                          ),
-                        ),
-                    ],
+                          });
+                        },
+                        height: 36,
+                      );
+                    },
                   ),
                 ),
-              ),
-              if (page == 2 && watching + watched > 0)
-                TextButton(
-                  onPressed: () => setState(() {
-                    managing = !managing;
-                    selected.clear();
-                  }),
-                  child: Text(managing ? '完成' : '管理'),
-                ),
-            ],
+                if (page == 2 && watching + watched > 0) ...[
+                  const SizedBox(width: 6),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      managing = !managing;
+                      selected.clear();
+                    }),
+                    child: Text(managing ? '完成' : '管理'),
+                  ),
+                ],
+              ],
+            ),
           ),
           Expanded(
-            child: page == 3
-                ? SettingsPage(host: widget.host, entries: items, mobile: true)
-                : page == 4
-                ? cloud()
-                : library(shade),
+            child: AnimatedSwitcher(
+              duration: hgMotion(context, 180),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: KeyedSubtree(
+                key: ValueKey(page),
+                child: page == 3
+                    ? SettingsPage(host: widget.host, entries: items, mobile: true)
+                    : page == 4
+                    ? cloud()
+                    : library(shade),
+              ),
+            ),
           ),
         ],
       );
@@ -646,9 +730,9 @@ class _ProfileState extends State<Profile> {
                 ),
               ),
               icon(
-                dark ? LucideIcons.moon : LucideIcons.sun,
+                dark ? LucideIcons.sun : LucideIcons.moon,
                 widget.toggle,
-                '切换主题',
+                dark ? '切换浅色' : '切换深色',
               ),
             ],
           ),
@@ -659,8 +743,11 @@ class _ProfileState extends State<Profile> {
           right: 10,
           bottom: 10,
           child: Material(
-            color: scheme.surface,
-            borderRadius: BorderRadius.circular(12),
+            color: HGSurface.page(context),
+            shape: hgShape(
+              HGRadius.card,
+              side: BorderSide(color: HGSurface.outline(context), width: .75),
+            ),
             clipBehavior: Clip.antiAlias,
             child: page == 3
                 ? SettingsPage(host: widget.host, entries: visible)
@@ -713,22 +800,21 @@ class _LibraryCoverState extends State<_LibraryCover> {
   Widget build(BuildContext context) => SizedBox(
     width: 58,
     height: 78,
-    child: rounded(
-      FutureBuilder(
+    child: ClipPath(
+      clipper: ShapeBorderClipper(shape: hgShape(8)),
+      child: FutureBuilder(
         future: url,
         builder: (_, result) {
-          const fallback = Icon(LucideIcons.film);
+          const fallback = Center(child: Icon(LucideIcons.film));
           return result.hasData
-              ? Image.network(
-                  result.data!,
-                  fit: BoxFit.cover,
+              ? HGCoverImage(
+                  url: result.data!,
+                  placeholder: fallback,
                   cacheWidth: 320,
-                  errorBuilder: (_, _, _) => fallback,
                 )
               : fallback;
         },
       ),
-      r: 8,
     ),
   );
 }
@@ -741,29 +827,43 @@ class _PluginEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: scheme.onSurface.withValues(alpha: .08)),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-          child: Row(
-            children: [
-              const Icon(LucideIcons.puzzle, size: 19),
-              const SizedBox(width: 12),
-              Expanded(child: label('插件管理', 14)),
-              if (count != null)
-                label('已启用 $count 个', 13, color: scheme.onSurfaceVariant),
-              const SizedBox(width: 4),
-              const Icon(LucideIcons.chevronRight, size: 15),
-            ],
+    final dark = scheme.brightness == Brightness.dark;
+    return HGPress(
+      radius: HGRadius.card,
+      haptic: true,
+      fill: HGSurface.card(context),
+      border: dark
+          ? BorderSide(color: HGSurface.outline(context), width: .5)
+          : null,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+              color: scheme.primaryContainer,
+              shape: hgShape(10),
+            ),
+            child: Icon(
+              LucideIcons.puzzle,
+              size: 18,
+              color: scheme.onPrimaryContainer,
+            ),
           ),
-        ),
+          const SizedBox(width: 12),
+          Expanded(child: label('插件管理', 15, bold: true)),
+          if (count != null)
+            label('已启用 $count 个', 13, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 4),
+          Icon(
+            LucideIcons.chevronRight,
+            size: 16,
+            color: scheme.onSurfaceVariant,
+          ),
+        ],
       ),
     );
   }

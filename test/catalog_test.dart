@@ -21,6 +21,10 @@ class _Host extends Fake implements Hpp {
   @override
   void dispose() {}
   @override
+  Future<Json> tickUpdates() async => {'changed': false};
+  @override
+  Future<Json> startupUpdates() async => {'changed': false};
+  @override
   Future<List<Json>> library() async => [];
   @override
   Future<Json> updateState() async => {'subscriptions': [], 'items': []};

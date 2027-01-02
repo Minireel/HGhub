@@ -125,7 +125,29 @@ class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
       WidgetsBinding.instance.addObserver(this);
       preferences.addListener(_preferencesChanged);
       if (session != null) {
-        subscriptions.add(events.position.listen(_checkPreload));
+        var rendered = false;
+        void reportPosition() {
+          if (rendered &&
+              active &&
+              !disposed &&
+              !reloading &&
+              player.state.playing) {
+            session!.report(player.state, DateTime.now());
+          }
+        }
+
+        if (session!.reportProgress) {
+          controller.waitUntilFirstFrameRendered.then((_) {
+            rendered = true;
+            reportPosition();
+          });
+        }
+        subscriptions.add(
+          events.position.listen((position) {
+            reportPosition();
+            _checkPreload(position);
+          }),
+        );
       }
       subscriptions.add(
         events.playing.listen((playing) {
@@ -135,12 +157,16 @@ class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
           }
           if (reloading) return;
           current.activity(playing).catchError(report);
-          if (!playing) save();
+          if (!playing) {
+            session?.report(player.state, DateTime.now(), leaving: true);
+            save();
+          }
         }),
       );
       subscriptions.add(
         events.completed.listen((done) {
           if (!done || disposed || reloading) return;
+          session?.report(player.state, DateTime.now());
           save();
           if (preferences.autoNext && nextWork != null) {
             nextWork!();
@@ -327,6 +353,7 @@ class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
     }
     checkpoint?.cancel();
     expiry?.cancel();
+    session?.report(player.state, DateTime.now(), leaving: true);
     if (session != null) save();
     player.dispose().whenComplete(() async {
       await mediaSession?.close();

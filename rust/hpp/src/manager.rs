@@ -101,6 +101,12 @@ pub struct PluginManager {
     pub library: crate::library::Library,
 }
 impl PluginManager {
+    pub(crate) fn allow_http(&self) -> bool {
+        !self
+            .strict
+            .unwrap_or_else(crate::network_policy::strict_security)
+    }
+
     pub fn open(root: PathBuf) -> Result<Self> {
         Self::with_mode(root, None)
     }
@@ -241,12 +247,7 @@ impl PluginManager {
     ) -> Result<Installed> {
         std::fs::create_dir_all(&dir)?;
         Ok(Installed {
-            network: Arc::new(Network::new(
-                entry.meta.clone(),
-                dir.clone(),
-                strict,
-                cooldown,
-            )?),
+            network: Arc::new(Network::new(dir.clone(), strict, cooldown)?),
             store: Arc::new(Store::open(dir.join("storage.json"))?),
             entry,
             worker: None,
@@ -435,7 +436,6 @@ impl PluginManager {
                 p.entry.usable = false;
                 p.entry.methods = None;
                 p.network = Arc::new(Network::new(
-                    p.entry.meta.clone(),
                     self.root.join(&p.entry.meta.id),
                     self.strict,
                     self.cooldown.clone(),
@@ -480,11 +480,7 @@ impl PluginManager {
                 )
                 .await
                 .and_then(|result| {
-                    model::validate_result(
-                        "endpoints.list",
-                        result.json(),
-                        p.entry.meta.allow_insecure_http,
-                    )
+                    model::validate_result("endpoints.list", result.json(), self.allow_http())
                 }) {
                 Ok(endpoints) => endpoints,
                 Err(err) => {
@@ -1121,7 +1117,7 @@ impl PluginManager {
         let validated = model::validate_result_with_warnings(
             method,
             result.json(),
-            meta.allow_insecure_http,
+            self.allow_http(),
             &mut warnings,
         );
         for warning in warnings {

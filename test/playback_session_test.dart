@@ -3,10 +3,26 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hghub/playback/session.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
+import 'package:media_kit/media_kit.dart';
 
 class _Host extends Fake implements Hpp {
+  @override
+  Future<void> reportProgress(
+    EpisodeKey key,
+    String event,
+    double position,
+    double duration,
+  ) async {
+    calls.add('${key.episode}:$event');
+    if (event == 'heartbeat') {
+      throw PluginFailure({'code': 'NETWORK', 'message': 'offline'});
+    }
+  }
+
   int serial = 0;
   bool fail = false;
+  Completer<Json>? pending;
+  final preparing = Completer<void>();
   int? nextExpiresAt;
   Completer<Json>? delayedEpisodes;
   final calls = <String>[];
@@ -39,6 +55,10 @@ class _Host extends Fake implements Hpp {
   @override
   Future<Json> prepareNext(EpisodeKey key, String request) async {
     calls.add('prepare:${key.episode}');
+    if (pending != null) {
+      preparing.complete();
+      return pending!.future;
+    }
     if (fail) {
       throw PluginFailure({'code': 'NETWORK', 'message': 'unavailable'});
     }
@@ -103,6 +123,43 @@ class _Host extends Fake implements Hpp {
 }
 
 void main() {
+  test(
+    'cloud reports follow playback, throttle heartbeats and isolate failures',
+    () async {
+      final host = _Host();
+      final session = PlaybackSession(
+        host,
+        const EpisodeKey('src', 'm', 'p', 'e1'),
+        {},
+        {'playback': {}},
+        null,
+        'title',
+        reportProgress: true,
+      );
+      void update(int second, {bool playing = true, bool completed = false}) {
+        session.report(
+          PlayerState(
+            playing: playing,
+            completed: completed,
+            position: Duration(seconds: second),
+          ),
+          DateTime(2027, 1, 1, 0, 0, second),
+        );
+      }
+
+      update(0);
+      update(1);
+      update(10, playing: false);
+      update(11, playing: false);
+      update(12);
+      update(30);
+      update(31);
+      update(35, playing: false, completed: true);
+      update(35, playing: false, completed: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(host.calls, ['e1:start', 'e1:pause', 'e1:heartbeat', 'e1:end']);
+    },
+  );
   test('prepared next episode is promoted and not prepared twice', () async {
     final host = _Host();
     final Json playlist = {
@@ -243,32 +300,55 @@ void main() {
     expect(host.calls.where((call) => call.startsWith('prepare:')), isEmpty);
   });
 
+  PlaybackSession fixture(_Host host) => PlaybackSession(
+    host,
+    const EpisodeKey('src', 'm', 'p', 'e1'),
+    {
+      'id': 'm',
+      'title': 'Title',
+      'playlists': [
+        {
+          'id': 'p',
+          'episodes': [
+            {'id': 'e1', 'index': 1},
+            {'id': 'e2', 'index': 2},
+          ],
+        },
+      ],
+    },
+    {'sessionId': 'current', 'url': 'local://current', 'playback': {}},
+    null,
+    'Title · 1',
+  );
+
   test('manual non-adjacent navigation releases speculative media', () async {
     final host = _Host();
-    final session = PlaybackSession(
-      host,
-      const EpisodeKey('src', 'm', 'p', 'e1'),
-      {
-        'id': 'm',
-        'title': 'Title',
-        'playlists': [
-          {
-            'id': 'p',
-            'episodes': [
-              {'id': 'e1', 'index': 1},
-              {'id': 'e2', 'index': 2},
-            ],
-          },
-        ],
-      },
-      {'sessionId': 'current', 'url': 'local://current', 'playback': {}},
-      null,
-      'Title · 1',
-    );
-
+    final session = fixture(host);
     await session.warmNext();
     expect(await session.adjacentEpisode(-1), isNull);
     expect(host.calls, contains('release:warm'));
     await session.close();
   });
+
+  test(
+    'manual skip cancels slow preparation and releases late result',
+    () async {
+      final host = _Host();
+      final session = fixture(host);
+      host.pending = Completer<Json>();
+      final warming = session.warmNext();
+      await host.preparing.future;
+      expect(
+        await session
+            .takePrepared(const EpisodeKey('src', 'm', 'p', 'e3'))
+            .timeout(const Duration(seconds: 1)),
+        isNull,
+      );
+      expect(host.cancelled, ['r1']);
+      host.pending!.complete({'sessionId': 'warm'});
+      await warming;
+      expect(host.calls, contains('release:warm'));
+      await session.close();
+    },
+  );
 }

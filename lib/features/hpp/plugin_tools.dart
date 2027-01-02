@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../overlays.dart';
@@ -298,7 +299,7 @@ class _PluginToolsState extends State<PluginTools> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: Icon(
-        active ? Icons.check_circle_rounded : Icons.circle_outlined,
+        active ? LucideIcons.circleCheck : LucideIcons.circle,
         size: 19,
       ),
       title: Text(row['label'] ?? row['url']),
@@ -427,7 +428,7 @@ class _PluginToolsState extends State<PluginTools> {
                 subtitle: row['description'] == null
                     ? null
                     : Text(row['description']),
-                trailing: const Icon(Icons.chevron_right_rounded),
+                trailing: const Icon(LucideIcons.chevronRight, size: 18),
                 onTap: request == null ? () => run(() => start(row)) : null,
               ),
             if (register != null)

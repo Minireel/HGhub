@@ -5,7 +5,6 @@ export const meta = {
   name: "本地模拟服务",
   version: "1.0.0",
   protocol: 1,
-  allowInsecureHttp: true,
 };
 
 export default function(hg) {

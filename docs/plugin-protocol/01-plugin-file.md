@@ -70,7 +70,7 @@ export default function (hg) {
 | `timeouts` | 否 | 各类调用的时间预算（秒），上限见 [02 §5.2](02-runtime.md) |
 | `features` | 否 | 数组，声明用到的宿主可选特性（如 `["webview"]`），仅供界面提示 |
 | `requires` | 否 | 必需的宿主能力数组：`{ type: "feature" \| "api", name: string }`；如 `{ type: "feature", name: "webview" }` 或 `{ type: "api", name: "html.parse" }`，缺失时保留文件但不可启用 |
-| `allowInsecureHttp` | 否 | `true` 时允许插件使用 `http:` 地址（接口与媒体）；默认只允许 HTTPS |
+| `allowInsecureHttp` | 否 | 已弃用。旧插件可保留此布尔字段，Flutter 宿主忽略其值。HTTP 由用户的[严格安全模式](03-host-rules.md#2-网络)统一控制 |
 | `linkDomains` | 否 | 主机名数组。用户粘贴这些域名下的链接时，宿主交给本插件的 `media.matchUrl` 处理（见 [06 §2](06-capabilities.md)） |
 | `mature` | 否 | `true` 表示含成人内容；宿主默认隐藏这类插件，用户需在设置中开启 |
 | `settings` | 否 | 用户可调的设置项（§2.1） |

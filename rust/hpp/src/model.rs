@@ -33,8 +33,6 @@ pub struct Meta {
     #[serde(default)]
     pub requires: Vec<Requirement>,
     #[serde(default)]
-    pub allow_insecure_http: bool,
-    #[serde(default)]
     pub mature: bool,
     #[serde(default)]
     pub settings: Vec<Value>,

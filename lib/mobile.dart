@@ -41,7 +41,7 @@ class MobilePreview extends StatefulWidget {
   State<MobilePreview> createState() => _MobilePreviewState();
 }
 
-class _MobilePreviewState extends State<MobilePreview> {
+class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
   Hpp? host;
   String? hostError;
   List<Plugin> installedPlugins = [];
@@ -69,8 +69,9 @@ class _MobilePreviewState extends State<MobilePreview> {
         }
         setState(() {
           host = ready;
-          installedPlugins = list;
+          installedPlugins = ordered(list);
         });
+        scheduleUpdates(ready, () => reloadPlugins(updated: true));
       } catch (_) {
         ready.dispose();
         rethrow;
@@ -80,20 +81,26 @@ class _MobilePreviewState extends State<MobilePreview> {
     }
   }
 
-  Future<void> reloadPlugins() async {
+  List<Plugin> ordered(List<Plugin> plugins) {
+    final remaining = {for (final p in plugins) p.id: p};
+    return [
+      for (final id in preferences.mobileOrder) ?remaining.remove(id),
+      ...remaining.values,
+    ];
+  }
+
+  Future<void> reloadPlugins({bool updated = false}) async {
     final list = await host!.list();
     if (!mounted) return;
-    final order = {for (final (i, p) in installedPlugins.indexed) p.id: i};
-    list.sort(
-      (a, b) =>
-          (order[a.id] ?? order.length).compareTo(order[b.id] ?? order.length),
-    );
-    setState(() => installedPlugins = list);
+    setState(() {
+      if (updated) revision++;
+      installedPlugins = ordered(list);
+    });
   }
 
   Future<void> watchSession(PlaybackSession session) async {
     await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => _MobilePlaybackRoute(session)),
+      HGPageRoute(builder: (_) => _MobilePlaybackRoute(session)),
     );
     if (mounted) profileKey.currentState?.reload();
   }
@@ -112,8 +119,8 @@ class _MobilePreviewState extends State<MobilePreview> {
       installed = {0, 1, 2, 3, 4, 5, 6, 7, 8};
   bool get dark => Theme.of(context).brightness == Brightness.dark;
   ColorScheme get colors => Theme.of(context).colorScheme;
-  Color get bg => colors.surface;
-  Color get card => colors.surfaceContainer;
+  Color get bg => HGSurface.page(context);
+  Color get card => HGSurface.card(context);
   Color get fg => colors.onSurface;
   Color get muted => colors.onSurfaceVariant;
   @override
@@ -138,7 +145,7 @@ class _MobilePreviewState extends State<MobilePreview> {
 
   void openSearch() => setState(() => searching = true);
   void play(int i) => Navigator.of(context)
-      .push(MaterialPageRoute<void>(builder: (_) => MobilePlayer(index: i)));
+      .push(HGPageRoute<void>(builder: (_) => MobilePlayer(index: i)));
   void back() {
     if (homeFull) {
       if (MediaQuery.orientationOf(context) == Orientation.portrait) {
@@ -223,15 +230,33 @@ class _MobilePreviewState extends State<MobilePreview> {
                   ),
                 ),
               ),
-            if (searching)
-              connected
-                  ? livePage(false, showSearch: true)
-                  : SafeArea(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: searchPreview(),
-                      ),
+            AnimatedSwitcher(
+              duration: hgMotion(context, 180),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: ScaleTransition(
+                  scale: Tween<double>(begin: .98, end: 1).animate(animation),
+                  child: child,
+                ),
+              ),
+              child: !searching
+                  ? const SizedBox.shrink(key: ValueKey('no-search'))
+                  : KeyedSubtree(
+                      key: const ValueKey('search-overlay'),
+                      child: connected
+                          ? livePage(false, showSearch: true)
+                          : SafeArea(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                child: searchPreview(),
+                              ),
+                            ),
                     ),
+            ),
           ],
         ),
       ),
@@ -319,6 +344,7 @@ class _MobilePreviewState extends State<MobilePreview> {
     ];
     if (home) {
       return HomeFeed(
+        key: ValueKey(revision),
         host: ready,
         initialPlugins: installedPlugins,
         manage: () => go(2),
@@ -376,6 +402,9 @@ class _MobilePreviewState extends State<MobilePreview> {
                       if (ids.contains(p.id)) group[index++] else p,
                   ],
                 );
+                preferences.set('mobileOrder', [
+                  for (final p in installedPlugins) p.id,
+                ]);
               },
               rail: 0,
               toggle: widget.toggle,
@@ -601,9 +630,9 @@ class _MobilePreviewState extends State<MobilePreview> {
               title: name,
               length: 6,
               open: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
+                HGPageRoute<void>(
                   builder: (ctx) => Scaffold(
-                    backgroundColor: Theme.of(ctx).colorScheme.surface,
+                    backgroundColor: HGSurface.page(ctx),
                     appBar: AppBar(title: Text(name)),
                     body: GridView.count(
                       padding: const EdgeInsets.all(14),
@@ -1023,11 +1052,9 @@ class _MobilePreviewState extends State<MobilePreview> {
                     ),
                     () => i == 2
                         ? Navigator.of(context).push(
-                            MaterialPageRoute<void>(
+                            HGPageRoute<void>(
                               builder: (context) => Scaffold(
-                                backgroundColor: Theme.of(context)
-                                    .colorScheme
-                                    .surface,
+                                backgroundColor: HGSurface.page(context),
                                 appBar: AppBar(title: const Text('偏好设置')),
                                 body: const SafeArea(
                                   child: SettingsPage(mobile: true),

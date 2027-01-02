@@ -346,10 +346,8 @@ class CatalogState extends State<Catalog> {
   }
 
   void showFilters([int first = 0]) {
-    showModalBottomSheet<void>(
+    showHGSheet<void>(
       context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (sheet) => StatefulBuilder(
         builder: (_, update) {
           final sections = controls(updateSheet: update);
@@ -363,7 +361,7 @@ class CatalogState extends State<Catalog> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 12, 8, 0),
+                    padding: const EdgeInsets.fromLTRB(18, 0, 8, 0),
                     child: Row(
                       children: [
                         const Expanded(

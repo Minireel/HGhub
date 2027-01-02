@@ -292,7 +292,7 @@ class _BrowseState extends State<Browse> {
         Row(
           children: [
             icon(
-              dark ? LucideIcons.moon : LucideIcons.sun,
+              dark ? LucideIcons.sun : LucideIcons.moon,
               widget.toggle,
               dark ? '切换浅色' : '切换深色',
               size: 25,

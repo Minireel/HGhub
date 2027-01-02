@@ -51,8 +51,7 @@ impl LoginRequest {
         let request: Self =
             serde_json::from_value(v).map_err(|_| PluginError::invalid("网页登录参数无效"))?;
         let start = net.target(&request.url)?;
-        if start.scheme() != "https"
-            || !(1..=600).contains(&request.timeout_sec)
+        if !(1..=600).contains(&request.timeout_sec)
             || request
                 .title
                 .as_ref()
@@ -65,7 +64,7 @@ impl LoginRequest {
             || (request.done_when.url_prefix.is_none() && request.done_when.cookie_names.is_empty())
         {
             return Err(PluginError::invalid(
-                "网页登录需要有效的 HTTPS 地址、完成条件和超时",
+                "网页登录需要有效的完成条件、标题和超时",
             ));
         }
         if let Some(raw) = &request.done_when.url_prefix {

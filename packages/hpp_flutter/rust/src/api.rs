@@ -20,6 +20,12 @@ impl Host {
             Some(provider) => manager.with_web_login(Arc::new(provider)),
             None => manager,
         };
+        #[cfg(target_os = "android")]
+        let manager = if crate::android::login_supported() {
+            manager.with_web_login(Arc::new(crate::android::AndroidLogin))
+        } else {
+            manager
+        };
         let manager = Arc::new(manager);
         let media: Value = serde_json::from_str(&capabilities).map_err(|e| e.to_string())?;
         ipc::dispatch(&manager, "host.media.configure".into(), media)

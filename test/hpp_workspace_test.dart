@@ -61,6 +61,14 @@ void main() {
         'enabled': true,
       }),
   ];
+  test('Mobile source order survives reopening', () {
+    final dir = Directory.systemTemp.createTempSync('hghub-order-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final prefs = Preferences()..open(dir.path);
+    prefs.set('mobileOrder', ['b', 'a']);
+    expect((Preferences()..open(dir.path)).mobileOrder, ['b', 'a']);
+  });
+
   test('Recent searches survive reopening in newest-first order', () {
     final dir = Directory.systemTemp.createTempSync('hghub-search-');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -207,9 +215,19 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byTooltip('下一页'), findsNothing);
     expect(t.getTopLeft(find.text('a-null-0')).dx, 14);
+    final resultsScroll = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
+    await t.scrollUntilVisible(
+      find.text('重试'),
+      200,
+      scrollable: resultsScroll,
+    );
     await t.tap(find.text('重试'));
     await t.pumpAndSettle();
     expect(host.calls, ['a', 'b', 'c', 'b']);
+    t.state<SourceSearchState>(find.byType(SourceSearch)).scroll.jumpTo(0);
+    await t.pumpAndSettle();
     await t.drag(find.text('a-null-0'), const Offset(-200, 0));
     await t.pumpAndSettle();
     final left = t.getTopLeft(find.text('a-null-4')).dx;

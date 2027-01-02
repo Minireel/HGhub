@@ -179,23 +179,62 @@ class _SourceSwitcherState extends State<_SourceSwitcher> {
               if (loading && rows.isEmpty)
                 const SkeletonRows(cover: false, count: 4),
               for (final (plugin, item, known, _) in rows)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    item['title'],
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: HGPress(
+                    radius: 14,
+                    haptic: true,
+                    fill: HGSurface.card(context),
+                    border: BorderSide(
+                      color: known
+                          ? Theme.of(context).colorScheme.primary
+                          : HGSurface.outline(context),
+                      width: known ? 1.2 : .5,
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    onTap: () => setState(() => chosen = (plugin, item)),
+                    child: Row(
+                      children: [
+                        HGSourceMark(plugin.name, size: 34, tonal: known),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item['title'],
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                [
+                                  plugin.name,
+                                  item['year'],
+                                  item['type'],
+                                  if (known) '已关联',
+                                ].nonNulls.join(' · '),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(LucideIcons.chevronRight, size: 17),
+                      ],
+                    ),
                   ),
-                  subtitle: Text(
-                    [
-                      plugin.name,
-                      item['year'],
-                      item['type'],
-                      if (known) '已关联',
-                    ].nonNulls.join(' · '),
-                  ),
-                  trailing: const Icon(LucideIcons.chevronRight, size: 18),
-                  onTap: () => setState(() => chosen = (plugin, item)),
                 ),
               if (!loading && rows.isEmpty) const Center(child: Text('暂无匹配来源')),
               for (final s in sources)

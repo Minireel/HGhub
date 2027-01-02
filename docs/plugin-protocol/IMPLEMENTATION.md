@@ -9,6 +9,8 @@
 
 ## Flutter 分支补充
 
+Flutter 分支的 HPP Core 统一按严格安全模式检查 HTTP。默认仅允许 HTTPS，关闭后插件接口、媒体、远程导入与更新、Windows WebView2 和 Android WebView 登录均可使用 HTTP。旧的 `meta.allowInsecureHttp` 不再生效。用户已在 Windows 和 Android 验证真实 HTTP 站点登录。下文「已落地」及历史记录中的 HTTPS 登录范围对应 `main`。
+
 Flutter 桌面和手机共用搜索页。热搜按已选来源分别调用 `search.trending`。仅选中一个来源时，输入停顿 300 毫秒后调用 `search.suggest`，筛选项来自 `search.getFilters`。三项均按插件实际方法启用。筛选支持单选和多选，应用后从第一页重新搜索，翻页沿用相同的选项 ID。修改输入会取消旧联想，切换来源或插件修订时丢弃旧条件和旧响应。多来源保留分源结果，尚未合并同名作品。
 
 `packages/hpp_flutter/tool/search_smoke.dart` 在 Windows 同进程宿主使用虚构插件验证了搜索参数和返回值。`test/search_options_test.dart` 覆盖移动和桌面布局、请求取消、过期响应和分源错误隔离。社区来源和移动设备待验收。
@@ -17,13 +19,17 @@ Flutter Windows 插件详情已接入自检、日志复制和导出。自检按�
 
 「我的 → 偏好设置 → 本地数据」列出 HPP 目录文件大小和缓存占用。清理回收插件 HTTP 响应、媒体预取、Flutter 图片缓存和已过期的存储条目，保留有效插件存储、登录、配置、片库和活跃媒体会话。以上为 Flutter 分支实现，不改变主线验收记录。
 
-Flutter Android 已接入同进程 Rust/QuickJS 宿主。API 35 x86_64 设备使用示例插件验证了系统文件选择、启用、插件设置、首页滑动推荐、分类、搜索来源选择、详情与选集，以及 HTTPS MP4 经本地媒体会话解码出画、全屏上下滑切集、横竖屏切换和返回。调试包已打包 x86_64 和 ARM64 的 HPP 与 libmpv。Flutter Android 的 HLS、网页登录、相对插件列表及 ARM64 真机播放待验收。
+Flutter Android 已接入同进程 Rust/QuickJS 宿主。API 35 x86_64 设备使用示例插件验证了系统文件选择、启用、插件设置、首页滑动推荐、分类、搜索来源选择、详情与选集，以及 HTTPS MP4 经本地媒体会话解码出画、全屏上下滑切集、横竖屏切换和返回。调试包已打包 x86_64 和 ARM64 的 HPP 与 libmpv。用户在 API 35 x86_64 调试包上使用 WebView 110 完成了自建 HTTP 站点登录。Flutter Android 的相对插件列表及 ARM64 真机播放待验收。
 
 **Flutter Linux、macOS 和 iOS** 已接入同进程 HPP 宿主及 media_kit。Linux 和 macOS 使用桌面界面，iOS 使用移动界面。三端复用解码器探测，仅在探测通过时声明 progressive，未注册网页登录提供者。iOS 可复制日志，未提供文件导出。[Apple 验证](https://github.com/Minireel/HGhub/actions/runs/53149063516)通过 macOS 双架构及 iOS 未签名 ARM64 构建。macOS Apple Silicon 和 iOS 模拟器使用独立测试入口，验证示例插件搜索、详情、HTTPS MP4 经本地会话出首帧、跳转及释放。Linux 外部初测未反馈明显功能问题，干净环境缺少 libmpv 依赖的 `libva-wayland.so.2`（Ubuntu 包 `libva-wayland2`），安装后待复测。Intel Mac 运行和 iOS 真机仍待验收。
 
 Flutter Windows 和 Android 共用的页面已按插件能力接入评论发送、回复、评论点赞、直播频道及云端片库。手机从「我的 → 插件管理」管理来源，分类页按需显示直播。有字幕时可从播放详情切换或关闭。换源需要用户确认目标作品和分集，再写入本地关联。点播支持可关闭的下一集预加载，预备会话最多保留 10 分钟并受来源有效期约束，失败按 10 秒冷却最多重试三次，再回退到正常播放准备。上述新增流程为源码接入，模拟宿主测试覆盖部分评论操作、分类导航和预加载接管，真实来源及逐端验收另计。
 
-Flutter 播放适配目前只在检测到支持的解码器后声明 progressive。HLS 尚未声明。Windows 在检测到可用的 WebView2 时注册网页登录提供者，Android 当前只初始化 JNI 上下文，尚未注册该提供者。表单登录与网页登录分别验收。
+作品详情按方法显示云端点赞、收藏（可选目录）和作者关注，成功后更新状态。本地收藏独立保存。支持 `progress.report` 的点播来源在实际播放后收到开始、暂停、结束和间隔至少 30 秒的心跳，预加载不计观看。用户可在解析器选择时按站点记住成功的选择。手机保留来源顺序。两端启动时按宿主策略检查插件更新，随后每 5 秒尝试安装已下载的候选，不重复联网检查。
+
+Windows 与 Android 在检测到支持的解码器后声明 progressive 和 hls。Windows x64 与 Android API 35 x86_64 调试包通过本地模拟服务验证 MP4 预热、接管、取消与过期回退，以及 AES-128 HLS 主从清单、分片预取、出画、跳转、到期刷新、续播和备用流切换。测试覆盖静态点播，未覆盖长时间直播。
+
+Windows 在检测到可用的 WebView2 时注册网页登录提供者，Android 在 API 28 及以上且支持 `GET_COOKIE_INFO` 时通过 JNI 注册提供者。登录页使用独立进程和一次性 WebView 数据目录，主框架按打开时的严格模式校验地址。完成后由核心按当前策略复核并保存同源 Cookie。表单登录与网页登录分别验收。
 
 ## 已落地
 
@@ -60,7 +66,6 @@ Flutter 播放适配目前只在检测到支持的解码器后声明 progressive
 | 跨来源换源 | 详情页与播放器共用换源入口；并行搜索其他可用来源，标题/年份/类型排序、独立失败重试；候选详情、分集分页与用户确认；显式季集唯一匹配才预选，沿用旧秒数默认关闭，新来源进度优先；来源关联原子保存，“我的”可查看关联来源，旧收藏/追更/历史独立保留 |
 | 直播 | 纯直播源可只实现 `live`；首页入口显示频道分组、频道分页、频道图标、节目单按需加载；直播解析复用 HLS/普通流、线路/流选择和媒体会话，调用只传 channelId |
 | 沉浸式信息流 | 分类页按具体方法显示 feed 入口；首页共用沉浸播放；单条竖屏播放、上下条按钮与方向键、游标分页及 ID 去重；直接使用 entryEpisodeId，缺失时取详情及必要的首批分集；本地收藏、评论与云端互动；按真实分集保存进度，自动下一条遵循偏好；覆盖页面或离开后释放播放 |
-| 图文 | `articles.list/getDetail` 独立列表与详情；正文按允许标签重建、图片走所属插件媒体会话、外链使用外部浏览器；支持文内视频、关联点播作品、评论与互动 |
 | 我的 | 插件账号资料、云端收藏/点赞/历史分页与本页导入本地；手动批量追更检查每批 ≤50，忽略非本批条目 |
 | 云端目录与关注 | 云端收藏目录按原始 folderId 请求，关注列表独立游标分页、头像走所属插件媒体代理；仅实现 interact.follow 时显示取消关注，成功后移除对应作者 |
 | 评论与回复 | 详情页按需打开作品/当前真实分集评论，回复使用 replies/commentId；独立分页与 ID 去重、纯文本、头像代理、评论点赞；发送返回评论时插入，无返回则刷新；失败保留草稿，离开页面取消未完成调用；不支持的目标/操作独立隐藏 |
@@ -91,7 +96,6 @@ Flutter 播放适配目前只在检测到支持的解码器后声明 progressive
 - `comments.list`、`comments.send`、`comments.like`、`interact.like`、`interact.favorite`、`interact.follow`
 - `feed.list`、`endpoints.list`、`transformResource`
 - `live.getGroups`、`live.listChannels`、`live.resolve`、`live.getProgrammes`
-- `articles.list`、`articles.getDetail`
 - `auth.getMethods`、`auth.submit`、`auth.getProfile`、`auth.logout`
 - `ui.getActions`、`ui.submit`
 
@@ -210,34 +214,29 @@ Edge 集成测试检查真实流/线路切换保留秒数、两阶段选择刷�
 
 正确：`args.serverId = "source-backup"`，`resolverServers = { "fixture.resolver": "resolver-backup" }`，各阶段只收到自己的原始 ID。
 
-## 直播与图文的调用约定
+## 直播调用约定
 
 ### 适用范围
 
-对应 05 §9、06 §8/9、08 首页与详情界面、09 媒体归属。首页按具体方法显示来源的直播/图文入口，停用来源不显示。
+对应 06 §8、08 首页与详情界面、09 媒体归属。首页按具体方法显示来源的直播入口，停用来源不显示。
 
 ### 调用签名
 
 - `hpp_manage("live.prepare", {id,requestId,args:{channelId,serverId?,reason,codecs},streamIndex?,resolverId?,resolverServers?,resolverStreamIndex?})`
-- `hpp_manage("article.prepare", {id,requestId,args:{articleId,reason,codecs},streamIndex?,resolverId?,resolverServers?,resolverStreamIndex?})`
-- 两者返回与点播相同的 `PreparedMedia`，释放仍使用 `media.release`。
+- 返回与点播相同的 `PreparedMedia`，释放仍使用 `media.release`。
 
 ### 参数与资源契约
 
 直播只向 `live.resolve` 传原始 channelId、播放参数，不构造 mediaId/episodeId。节目单使用 Unix 毫秒窗口，用户打开后才请求未来 24 小时。
-图文播放重新请求 `articles.getDetail({id:articleId})`，仅取其中 streams 进入共享媒体链；正文/作者等字段不进入播放配置。
-图文评论与互动分别使用 `{kind:"article",articleId}`，不复用 media 目标。两类播放沿用来源/解析器隔离、取消、修订和字幕归属，无新增环境变量。
+旧插件声明的 `articles` 命名空间不会进入能力清单；其方法不可调用。评论与互动仅接受影视作品、分集和评论回复目标。
 
 ### 校验与失败处理
 
 | 条件 | 结果 |
 | --- | --- |
 | source 只有完整 live | 正常启用，不要求空壳 media |
-| live/articles 命名空间缺少必需方法 | 初始化失败，保留可查看的安装记录 |
+| live 命名空间缺少必需方法 | 初始化失败，保留可查看的安装记录 |
 | 频道非法 ID/number，节目时间缺失或倒置 | 丢弃独立坏条目，记录路径 |
-| 图文正文不是文本 | 结果校验失败 |
-| 正文超过 512 KiB | 按 UTF-8 字符边界截断并警告 |
-| streams 为 [] | 正文正常显示，不显示视频入口 |
 | 节目单失败 | 不影响频道播放，提供独立重试 |
 | 播放致命错误 | 尝试一次 reason:refresh，失败后允许手动切换/重试 |
 
@@ -335,7 +334,7 @@ Rust `content_library` 检查关联组对称/合并/幂等、重启恢复、非�
 - `resolver.preferences.set({host,pluginId:string|null}) -> null`：只接受当前可用的解析器；null 忘记该主机。拒绝 URL、端口、路径、通配符与非法类型；主机规范化为小写/IDNA，去除 DNS 末尾点。
 - `resolver.preferences.clear({}) -> null`：清空全部记忆。`resolver-preferences.json` 独立于插件数据，先原子写入成功再替换内存；写入失败保留原值。没有新增环境变量。
 - `PreparedMedia.choices.resolverRoute` 与宿主生成的 `playbackChoices.resolverRoute` 包含 `host`、`forced`、`selectedId?`、`resolvers:[{id,name}]`。界面只取得主机和可用选项，不取得播放页路径、查询参数、请求头或密钥。
-- `media/live/article.prepare` 的可选 `resolverHost` 将当前手动 `resolverId` 限于对应主机。源在刷新或换集后改用其他播放站点时，旧的界面选择不参与新站点路由；这两个字段不会传给源或解析器插件。
+- `media/live.prepare` 的可选 `resolverHost` 将当前手动 `resolverId` 限于对应主机。源在刷新或换集后改用其他播放站点时，旧的界面选择不参与新站点路由；这两个字段不会传给源或解析器插件。
 
 ### 优先级与持久化
 
@@ -345,7 +344,7 @@ Rust `content_library` 检查关联组对称/合并/幂等、重启恢复、非�
 4. 没有匹配时列出已安装可用解析器供手动选择；不将匹配其他主机的历史偏好自动套用。
 5. “记住这个站点的选择”默认关闭，仅本次解析成功、实际提供者与所选项一致且主机未变化时保存；失败或取消不覆盖旧记忆。插件指定解析器时不提供覆盖记忆入口。
 
-点播详情与直播/图文/信息流共用该选择流程；设置提供逐项忘记与全部清空。
+点播详情与直播/信息流共用该选择流程；设置提供逐项忘记与全部清空。
 `tests/resolver_preferences.rs` 验证精确主机隔离、跨宿主重启、指定优先、失效偏好和落盘失败；
 `scripts/test-plugin-resolver-preferences.mjs` 验证实际点播/直播、默认不记住、跨站点切集、失败不覆盖、页面重载与设置清理。
 
@@ -372,14 +371,14 @@ exFAT 工作目录不支持硬链接；如 MSVC 报增量缓存调试信息损�
 同时使用 `src-tauri/crates/hpp/tests/fixtures/forms.js` 验证账号/操作表单、多步登录、登录态恢复与失效、
 退出接口失败后的本地会话清理，以及离开面板取消提交。注册入口只验证通用外链命令，不访问外部站点。
 `src-tauri/crates/hpp/tests/fixtures/social.js` 与 `scripts/test-plugin-social.mjs` 验证评论/回复、云端互动、目录与关注分页、取消评论，以及实际播放事件回报；心跳使用可注入的单调时钟验证 30 秒边界。
-直播与图文回归使用 `src-tauri/crates/hpp/tests/fixtures/extra-content.js`；纯直播源不声明点播 media，以防测试空壳掩盖初始化约束。
+直播回归使用 `src-tauri/crates/hpp/tests/fixtures/extra-content.js`；纯直播源不声明点播 media，以防测试空壳掩盖初始化约束。Flutter Core 另验证旧 `articles` 命名空间被忽略。
 本地私有开发基线独立验证，不纳入客户端、公共测试或文档站产物。
 产物位于忽略提交的 `test-results/plugins/<时间>/`，包含测试报告、截图和本地请求记录。
 这项测试不等同于实际 Tauri WebView2 窗口/打包验证。
 
 ## 历史验证（2026-11-13，早期界面）
 
-- HPP Rust 测试 46 项全部通过，含无 playlist 的信息流进度隔离与持久化、关联来源合并/幂等/原子性、解析器站点偏好的持久化/优先级/失效回退/写入失败保留；评论/互动、直播/图文结果过滤、纯直播能力发现、媒体会话、安装、账号、播放及网络回归通过。
+- HPP Rust 测试 46 项全部通过，含无 playlist 的信息流进度隔离与持久化、关联来源合并/幂等/原子性、解析器站点偏好的持久化/优先级/失效回退/写入失败保留；评论/互动、直播结果过滤、纯直播能力发现、媒体会话、安装、账号、播放及网络回归通过。该历史记录不代表当前 Flutter Core 保留文章能力。
 - Tauri 应用 Rust 日志测试 3 项通过。
 - 前端类型检查、生产构建与 Windows debug 可执行文件构建通过。
 - Edge 实际播放与生产 App 严格模式回归通过，报告：`test-results/plugins/2026-11-13T05-32-01-958Z/report.json`，包含 25 组通过结果。
@@ -391,7 +390,7 @@ exFAT 工作目录不支持硬链接；如 MSVC 报增量缓存调试信息损�
   以及首选格式不支持后手动播放备用流；新增设置可关闭自动候选流切换。
 - 评论覆盖作品/分集/回复目标、独立分页、纯文本显示、未登录保留草稿、返回评论插入与无返回刷新、离开页面取消提交，UNSUPPORTED 分别隐藏目标、发送或点赞入口。
 - 云端互动覆盖点赞/收藏/作者关注与取消关注，收藏目录原始 ID、关注列表分页；进度覆盖实际播放 start/pause/end、认证失败静默、30 秒心跳边界与重复事件抑制。
-- 直播/图文覆盖纯直播源、频道分组/分页、按需节目单、实时线路切换、图文分页、正文 allow-list、图片媒体代理、外链打开、文内视频与文章评论互动。
+- 直播覆盖纯直播源、频道分组/分页、按需节目单与实时线路切换。早期图文验收属于历史能力，当前 HPP Core 已移除文章命名空间与文内媒体支持。
 - 信息流覆盖直接入口不取详情、真实播放列表/分集分页回退、失败重试保留条目、去重和重复游标终止、收藏与暂停/离开续播、刷新不重复 start、自动下一条开关、覆盖页面释放播放，以及导航始终位于窗口内；截图为同目录 `feed-player.png`。
 - 修复分类页在 React StrictMode 重挂载时复用已取消请求而无法加载的问题；生产入口与浏览器测试使用相同严格模式。
 - 换源覆盖精确/相似候选排序、单源搜索失败隔离、取消不建立关联、明确季集匹配（不同 index）、目标进度优先、默认不沿用旧秒数、显式沿用、含糊集号手动选择、真实跨页分集重定位，以及“我的”关联入口和卸载后保留关系；截图 `source-switch-confirmation.png`。
@@ -403,7 +402,7 @@ exFAT 工作目录不支持硬链接；如 MSVC 报增量缓存调试信息损�
 
 当前桌面首页与详情入口共用经典沉浸播放器，选集、评论、详情通过抽屉打开；手机沿用文字底栏与播放器手势。信息流 entryEpisodeId 直接解析，打开详情/选集抽屉时才请求详情，不人为添加 playlistId。错误提示不遮挡收藏和选集。
 
-本轮 Rust 全套（含 runtime_contract 与 public_example）通过；经典 UI 的社交、直播/图文、信息流、换源和解析器专项回归通过。Android content URI 文件导入修复后已实测；最终 APK 粘贴/文件导入及单部真实 MP4（1920×804）播放通过。完整前端 25 组、Rust 52 项通过。剩余缺口见本文限制说明，不把历史界面测试当作当前验收。
+早期 Rust 全套（含 runtime_contract 与 public_example）通过；经典 UI 的社交、直播/图文、信息流、换源和解析器专项回归通过。Android content URI 文件导入修复后已实测；最终 APK 粘贴/文件导入及单部真实 MP4（1920×804）播放通过。完整前端 25 组、Rust 52 项通过。这些是历史验收记录，不代表当前 Flutter HPP Core 保留文章能力。
 
 ## 引擎补丁
 

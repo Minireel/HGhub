@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:media_kit/media_kit.dart' as kit;
 // Use the same libmpv decoder query as the pinned VideoController.
 // ignore: implementation_imports
@@ -11,6 +12,7 @@ import 'package:media_kit_video/src/utils/query_decoders.dart';
 import '../../skeleton.dart';
 import '../../preferences.dart';
 import '../../playback/session.dart';
+import '../../ui/ui.dart';
 import 'plugin_center.dart';
 import 'catalog.dart';
 import 'catalog_showcase.dart';
@@ -34,7 +36,9 @@ Future<Hpp> openPlaybackHost(String directory, String library) async {
     directory,
     library: library,
     codecs: codecs,
-    formats: codecs.isEmpty ? [] : ['progressive'],
+    formats: codecs.isEmpty
+        ? []
+        : ['progressive', if (Platform.isAndroid || Platform.isWindows) 'hls'],
   );
 }
 
@@ -68,6 +72,7 @@ class _WorkspaceState extends State<HppWorkspace> {
   String? error;
   Set<String>? selected;
   List<String> order = [];
+  String sourceQuery = '';
   void save() {
     final prefs = preferences.sourcesFile;
     if (prefs == null) return;
@@ -168,6 +173,16 @@ class _WorkspaceState extends State<HppWorkspace> {
         .toList();
     final full = checked.length == available.length;
     final ink = theme.colorScheme.primary;
+    final needle = sourceQuery.trim().toLowerCase();
+    final filtered = needle.isEmpty
+        ? available
+        : available
+              .where(
+                (p) =>
+                    p.name.toLowerCase().contains(needle) ||
+                    p.id.toLowerCase().contains(needle),
+              )
+              .toList();
     return Stack(
       children: [
         Positioned(
@@ -178,105 +193,129 @@ class _WorkspaceState extends State<HppWorkspace> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 10, bottom: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        catalog ? '分类来源' : '搜索来源',
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    if (!catalog && available.isNotEmpty)
+                      TextButton(
+                        style: TextButton.styleFrom(foregroundColor: ink),
+                        onPressed: () {
+                          setState(() => selected = full ? <String>{} : null);
+                          save();
+                        },
+                        child: Text(full ? '取消全选' : '全选'),
+                      ),
+                  ],
+                ),
+              ),
+              if (available.length > 8)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: TextField(
+                    onChanged: (v) => setState(() => sourceQuery = v),
+                    style: const TextStyle(fontSize: 13),
+                    decoration: InputDecoration(
+                      hintText: '筛选来源',
+                      isDense: true,
+                      filled: true,
+                      fillColor: HGSurface.subtle(context),
+                      prefixIcon: const Icon(LucideIcons.search, size: 15),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 9,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
               Expanded(
                 child: ListView(
                   padding: EdgeInsets.zero,
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.only(left: 10, bottom: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              catalog ? '分类来源' : '搜索来源',
-                              style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                          if (!catalog && available.isNotEmpty)
-                            TextButton(
-                              style: TextButton.styleFrom(foregroundColor: ink),
-                              onPressed: () {
-                                setState(
-                                  () => selected = full ? <String>{} : null,
-                                );
-                                save();
-                              },
-                              child: Text(full ? '取消全选' : '全选'),
-                            ),
-                        ],
-                      ),
-                    ),
-                    for (final p in available)
+                    for (final p in filtered)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
-                        child: Material(
-                          color: (catalog ? current == p : checked.contains(p))
-                              ? ink.withValues(alpha: .085)
+                        child: HGPress(
+                          radius: 12,
+                          pressScale: .98,
+                          fill: (catalog ? current == p : checked.contains(p))
+                              ? ink.withValues(alpha: .11)
                               : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                          child: catalog
-                              ? ListTile(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 7,
+                          ),
+                          onTap: () {
+                            if (catalog) {
+                              setState(() => catalogId = p.id);
+                            } else {
+                              setState(() {
+                                selected ??= available
+                                    .map((e) => e.id)
+                                    .toSet();
+                                if (!selected!.add(p.id)) {
+                                  selected!.remove(p.id);
+                                }
+                              });
+                              save();
+                            }
+                          },
+                          child: Row(
+                            children: [
+                              HGSourceMark(
+                                p.name,
+                                size: 26,
+                                tonal: catalog
+                                    ? current == p
+                                    : checked.contains(p),
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  p.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: (catalog
+                                            ? current == p
+                                            : checked.contains(p))
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
                                   ),
-                                  dense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                  ),
-                                  title: Text(
-                                    p.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: current == p
-                                          ? FontWeight.w600
-                                          : FontWeight.w400,
-                                    ),
-                                  ),
-                                  trailing: current == p
-                                      ? const Icon(
-                                          Icons.chevron_right_rounded,
-                                          size: 18,
-                                        )
-                                      : null,
-                                  onTap: () => setState(() => catalogId = p.id),
-                                )
-                              : CheckboxListTile(
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  contentPadding: const EdgeInsets.only(
-                                    left: 12,
-                                    right: 2,
-                                  ),
-                                  activeColor: ink,
-                                  checkColor: theme.colorScheme.onPrimary,
-                                  dense: true,
-                                  title: Text(
-                                    p.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 14),
-                                  ),
-                                  value: checked.contains(p),
-                                  onChanged: (v) {
-                                    setState(() {
-                                      selected ??= available
-                                          .map((p) => p.id)
-                                          .toSet();
-                                      if (v!) {
-                                        selected!.add(p.id);
-                                      } else {
-                                        selected!.remove(p.id);
-                                      }
-                                    });
-                                    save();
-                                  },
                                 ),
+                              ),
+                              if (catalog && current == p)
+                                Icon(
+                                  LucideIcons.chevronRight,
+                                  size: 16,
+                                  color: ink,
+                                )
+                              else if (!catalog)
+                                Icon(
+                                  checked.contains(p)
+                                      ? LucideIcons.squareCheck
+                                      : LucideIcons.square,
+                                  size: 16,
+                                  color: checked.contains(p)
+                                      ? ink
+                                      : theme.colorScheme.onSurfaceVariant,
+                                ),
+                            ],
+                          ),
                         ),
                       ),
                   ],
@@ -286,7 +325,8 @@ class _WorkspaceState extends State<HppWorkspace> {
                 tooltip: dark ? '切换浅色' : '切换深色',
                 onPressed: widget.toggle,
                 icon: Icon(
-                  dark ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+                  dark ? LucideIcons.sun : LucideIcons.moon,
+                  size: 19,
                 ),
               ),
             ],
@@ -298,9 +338,12 @@ class _WorkspaceState extends State<HppWorkspace> {
           top: 51,
           bottom: 5,
           child: Material(
-            color: theme.colorScheme.surface,
+            color: HGSurface.page(context),
             clipBehavior: Clip.antiAlias,
-            borderRadius: BorderRadius.circular(12),
+            shape: hgShape(
+              HGRadius.card,
+              side: BorderSide(color: HGSurface.outline(context), width: .75),
+            ),
             child: error != null
                 ? Center(
                     child: TextButton(

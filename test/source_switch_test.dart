@@ -9,6 +9,11 @@ import 'package:hpp_flutter/hpp_flutter.dart';
 class _SwitchHost extends Fake implements Hpp {
   int serial = 0;
   bool failPrepare = false;
+  bool chooseResolver = false;
+
+  @override
+  Future<void> rememberResolver(String site, String id) async =>
+      calls.add('remember:$site:$id');
   bool delaySearch = false;
   Json? targetProgress;
   final calls = <String>[];
@@ -91,10 +96,26 @@ class _SwitchHost extends Fake implements Hpp {
     String? host,
   }) async {
     calls.add('prepare:${key.plugin}:${key.episode}');
+    final route = {
+      'host': 'video.example',
+      'forced': false,
+      'resolvers': [
+        {'id': 'r', 'name': '解析服务'},
+      ],
+      'selectedId': ?resolver,
+    };
+    if (chooseResolver && resolver == null) {
+      throw PluginFailure({
+        'code': 'UNSUPPORTED',
+        'message': '选择解析器',
+        'playbackChoices': {'resolverRoute': route},
+      });
+    }
     if (failPrepare) {
       throw PluginFailure({'code': 'NETWORK', 'message': '准备失败'});
     }
     return {
+      if (chooseResolver) 'choices': {'resolverRoute': route},
       'sessionId': 'session-${key.plugin}',
       'url': 'local://${key.plugin}',
       'playback': {},
@@ -144,6 +165,26 @@ Widget _screen(_SwitchHost host) => MaterialApp(
 );
 
 void main() {
+  testWidgets(
+    'resolver preference is opt-in and saved only after preparation',
+    (t) async {
+      final host = _SwitchHost()..chooseResolver = true;
+      await t.pumpWidget(_screen(host));
+      await t.pumpAndSettle();
+      await t.tap(find.text('原来源第一集'));
+      await t.pumpAndSettle();
+      expect(
+        t.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isFalse,
+      );
+      await t.tap(find.text('记住 video.example 的解析器'));
+      await t.pumpAndSettle();
+      expect(host.calls.where((s) => s.startsWith('remember:')), isEmpty);
+      await t.tap(find.text('解析服务'));
+      await t.pumpAndSettle();
+      expect(host.calls.last, 'remember:video.example:r');
+    },
+  );
   testWidgets(
     'source switch keeps paging isolated and exposes the second page',
     (tester) async {

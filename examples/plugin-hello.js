@@ -1,6 +1,6 @@
 export const meta = {
   id: 'example.hello', name: '虚构示例', version: '1.0.0', protocol: 1,
-  settings: [{key:'videoUrl',type:'text',label:'HTTPS MP4 地址',default:''}],
+  settings: [{key:'videoUrl',type:'text',label:'HTTP(S) MP4 地址',default:''}],
 };
 export default hg => {
   const card={id:'demo',title:'示例短片',type:'short'};
@@ -12,7 +12,7 @@ export default hg => {
       resolvePlayback({episodeId}){
         if(episodeId!=='first')throw new hg.PluginError('NOT_FOUND','分集不存在');
         const url=hg.settings.get('videoUrl');
-        if(typeof url!=='string'||!url.startsWith('https://'))throw new hg.PluginError('INVALID_ARGUMENT','请在插件设置填写自己的 HTTPS MP4 地址');
+        if(typeof url!=='string'||!/^https?:\/\//i.test(url))throw new hg.PluginError('INVALID_ARGUMENT','请在插件设置填写自己的 HTTP(S) MP4 地址');
         return {streams:[{url,format:'progressive'}]};
       },
     },

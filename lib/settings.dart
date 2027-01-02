@@ -129,54 +129,47 @@ class _SettingsPageState extends State<SettingsPage> {
   Color get fg => Theme.of(context).colorScheme.onSurface;
   Color get muted => fg.withValues(alpha: .57);
   Widget group(IconData icon, String name, List<Widget> children) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
+    padding: const EdgeInsets.only(bottom: 18),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 3, bottom: 9),
+          padding: const EdgeInsets.only(left: 4, bottom: 9),
           child: Row(
             children: [
               Icon(
                 icon,
-                size: 18,
+                size: 17,
                 color: Theme.of(context).colorScheme.primary,
               ),
-              const SizedBox(width: 9),
-              label(name, 16, bold: true),
+              const SizedBox(width: 8),
+              label(name, 15, bold: true),
             ],
           ),
         ),
-        Material(
-          color: Theme.of(context).colorScheme.surfaceContainer,
-          borderRadius: BorderRadius.circular(12),
-          clipBehavior: Clip.antiAlias,
-          child: Column(children: children),
-        ),
+        HGSegmentedGroup(children: children),
       ],
     ),
   );
-  Widget row(String title, Widget control, {VoidCallback? tap}) => InkWell(
+  Widget row(String title, Widget control, {VoidCallback? tap}) => HGPress(
+    radius: 0,
+    shape: const RoundedRectangleBorder(),
+    pressScale: 1,
     onTap: tap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
             ),
-            const SizedBox(width: 10),
-            control,
-          ],
-        ),
+          ),
+          const SizedBox(width: 10),
+          control,
+        ],
       ),
     ),
   );
@@ -413,20 +406,21 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
             tap: () => mobile
-                ? showModalBottomSheet<void>(
+                ? showHGSheet<void>(
                     context: context,
-                    useSafeArea: true,
-                    isScrollControlled: true,
-                    showDragHandle: true,
                     builder: (_) => const _AppearanceSheet(),
                   )
-                : showDialog<void>(
+                : showHGDialog<void>(
                     context: context,
-                    builder: (_) => const Dialog(
-                      child: SizedBox(
+                    builder: (c) => Dialog(
+                      backgroundColor: hgSurface(c),
+                      elevation: 0,
+                      surfaceTintColor: Colors.transparent,
+                      shape: hgShape(HGRadius.dialog),
+                      child: const SizedBox(
                         width: 460,
                         child: Padding(
-                          padding: EdgeInsets.only(top: 14),
+                          padding: EdgeInsets.only(top: 16),
                           child: _AppearanceSheet(),
                         ),
                       ),
@@ -563,7 +557,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             builder: (c) => HGDialog(
                               danger: true,
                               title: const Text('关闭严格安全模式？'),
-                              content: const Text('关闭后，插件与媒体请求可以访问局域网地址。'),
+                              content: const Text('关闭后，所有插件、媒体和网页登录都可访问 HTTP 和局域网地址。HTTP 会明文传输账号和登录凭据。'),
                               actions: [
                                 TextButton(
                                   onPressed: () => Navigator.pop(c),

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'ui/tokens.dart';
 
 Duration hgMotion(BuildContext context, int ms) =>
     MediaQuery.disableAnimationsOf(context)
@@ -251,17 +254,28 @@ Future<T?> showHGSheet<T>({
 );
 
 class HGSegments extends StatelessWidget {
-  const HGSegments(this.labels, this.selected, this.onChanged, {super.key});
+  const HGSegments(
+    this.labels,
+    this.selected,
+    this.onChanged, {
+    super.key,
+    this.height = 36,
+  });
   final List<String> labels;
   final String selected;
   final ValueChanged<String>? onChanged;
+  final double height;
   @override
   Widget build(BuildContext context) {
-    final fg = Theme.of(context).colorScheme.onSurface;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scheme = Theme.of(context).colorScheme;
+    final fg = scheme.onSurface;
+    final dark = scheme.brightness == Brightness.dark;
+    final index = labels.indexOf(selected).clamp(0, labels.length - 1);
+    final denominator = labels.length > 1 ? labels.length - 1 : 1;
     return Material(
-      color: fg.withValues(alpha: .07),
-      borderRadius: BorderRadius.circular(16),
+      color: HGSurface.subtle(context),
+      shape: hgShape(15),
+      clipBehavior: Clip.antiAlias,
       child: Padding(
         padding: const EdgeInsets.all(4),
         child: Stack(
@@ -270,25 +284,33 @@ class HGSegments extends StatelessWidget {
               child: TweenAnimationBuilder<double>(
                 duration: hgMotion(context, 220),
                 curve: Curves.easeOutBack,
-                tween: Tween(end: labels.indexOf(selected).toDouble()),
+                tween: Tween(end: index.toDouble()),
                 builder: (_, position, child) => Align(
                   alignment: Alignment(
-                    -1 + 2 * position / (labels.length - 1),
+                    labels.length > 1 ? -1 + 2 * position / denominator : 0,
                     0,
                   ),
                   child: FractionallySizedBox(
                     widthFactor: 1 / labels.length,
                     heightFactor: 1,
                     child: Transform.scale(
-                      scaleX: 1 + .18 * (position - position.round()).abs(),
+                      scaleX: 1 + .16 * (position - position.round()).abs(),
                       child: child,
                     ),
                   ),
                 ),
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
+                  decoration: ShapeDecoration(
                     color: dark ? const Color(0xff47484f) : Colors.white,
-                    borderRadius: BorderRadius.circular(12),
+                    shape: hgShape(
+                      11,
+                      side: BorderSide(
+                        color: dark
+                            ? Colors.white.withValues(alpha: .08)
+                            : Colors.black.withValues(alpha: .05),
+                        width: .5,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -301,9 +323,12 @@ class HGSegments extends StatelessWidget {
                       selected: label == selected,
                       child: TextButton(
                         style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 36),
+                          minimumSize: Size(0, height),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 8,
+                          ),
                           foregroundColor: label == selected
                               ? fg
                               : fg.withValues(alpha: .65),
@@ -311,7 +336,16 @@ class HGSegments extends StatelessWidget {
                         onPressed: onChanged == null
                             ? null
                             : () => onChanged!(label),
-                        child: Text(label),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontWeight: label == selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -380,7 +414,7 @@ PopupMenuItem<T> hgMenuItem<T>(
               const SizedBox(width: 10),
             ],
             Expanded(child: Text(label)),
-            if (selected) const Icon(Icons.check_rounded, size: 18),
+            if (selected) const Icon(LucideIcons.check, size: 17),
           ],
         ),
       );

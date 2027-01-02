@@ -21,10 +21,12 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(frb_expand)'] }
 jni = "0.21"
 ndk-context = "0.1"
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows, target_os = "android"))'.dependencies]
 tokio = { version = "1", features = ["sync"] }
 tokio-util = "0.7"
 futures-util = "0.3"
+
+[target.'cfg(windows)'.dependencies]
 url = "2"
 wry = "0.57"
 webview2-com = "0.39"

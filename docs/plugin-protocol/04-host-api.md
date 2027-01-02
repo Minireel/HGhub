@@ -40,7 +40,7 @@ hg.http.fetch(request: HttpRequest): Promise<HttpResponse>
 
 ```ts
 interface HttpRequest {
-  url: string;                       // 绝对 https 地址
+  url: string;                       // 绝对 HTTPS 地址，关闭严格安全模式后也允许 HTTP
   method?: "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE";   // 默认 GET
   headers?: Record<string, string>;
   query?: Record<string, string | number | boolean | undefined>;   // 追加到 url
@@ -210,10 +210,10 @@ interface Cookie {
 
 ### 5.1 宿主管理的网页登录会话
 
-- 一次性视图成功移交的会话按 **插件 ID + 起始 HTTPS origin** 保存。origin 包括主机和有效端口。完成页须回到起始 origin，第三方身份提供方的 Cookie 只留在临时视图。
+- 一次性视图成功移交的会话按 **插件 ID + 起始 origin** 保存。origin 包括协议、主机和有效端口。HTTP 和 HTTPS 会话互不通用，HTTP 不发送 `Secure` Cookie。完成页须回到起始 origin，第三方身份提供方的 Cookie 只留在临时视图。
 - `credentials: "include"`（默认）以及该插件的媒体请求，在该 origin 有网页登录会话时使用其专用罐，仍按 Cookie 自身的 domain、host-only、path、secure 和过期属性匹配。每次重定向重新选择目标的罐。显式 `Cookie` 请求头沿用既有的覆盖规则。
 - `hg.cookies.get/set` 只访问普通罐。网页登录 Cookie 和后续同源 `Set-Cookie` 都留在宿主管理的罐内，插件用同源账号接口读取用户资料。源和解析器具有独立归属。
-- 对同一 origin 再次登录成功，原子替换此前的网页登录会话。失败或取消保留旧会话。`hg.cookies.clear({ url })` 清除该 origin 的整个网页登录会话（包括其他路径），并按普通规则清除匹配 URL 的普通 Cookie。无参数清除该插件两类罐。注销或换号前发出的请求，其迟到响应不能恢复或修改旧会话。
+- 对同一 origin 再次登录成功，原子替换此前的网页登录会话。失败或取消保留旧会话。`hg.cookies.clear({ url })` 清除该 origin 的整个网页登录会话（包括其他路径），并按普通规则清除匹配 URL 的普通 Cookie。清除只修改本地数据，重新开启严格安全模式后仍可清除原 HTTP 站点的会话。无参数清除该插件两类罐。注销或换号前发出的请求，其迟到响应不能恢复或修改旧会话。
 
 ## 6. `hg.storage`
 
@@ -361,9 +361,10 @@ hg.webview.open(params: {
 
 - 宿主在前台展示一个带外框的网页视图（显示当前域名与关闭按钮），用户自行完成页面上的操作。
 - 网页视图使用一次性、独立的数据目录，与应用界面不同源，且不能访问 `hg`。
+- 严格安全模式下只允许 HTTPS 登录。关闭后也可使用 HTTP，宿主在外框标明不安全。起始页被网络策略阻止时抛 `NETWORK`。
 - 网页由平台原生网络栈加载，能力声明不等于所有请求都经过 hg.http；网络策略作用范围见 [03 §2](03-host-rules.md)。
 - `doneWhen` 至少给出一个条件；同时给出 URL 与 Cookie 条件时必须全部满足。
-  URL 条件匹配相同的 HTTPS origin 和完整路径段前缀。例如 `/account` 匹配 `/account` 和 `/account/me`，不匹配 `/accounting`。查询参数和片段不参与路径匹配。
+  URL 条件匹配相同的 origin 和完整路径段前缀。例如 `/account` 匹配 `/account` 和 `/account/me`，不匹配 `/accounting`。查询参数和片段不参与路径匹配。
   只有起始导航后的主框架导航或 Cookie 状态变化才能触发完成，不能因初始 URL 已匹配就立即关闭。
   Cookie 条件针对起始 origin 的当前主框架地址判定。完成时只提交该地址匹配的 Cookie，并按照 [§5.1](#51-宿主管理的网页登录会话) 在宿主保存。`open` 返回 `finalUrl`，插件随后使用同源账号接口确认登录态。页面 localStorage 不进入返回值。
 - 宿主确认 `doneWhen` 满足后完成登录。用户在完成前关闭视图时抛 `CANCELLED`，超时抛 `TIMEOUT`。

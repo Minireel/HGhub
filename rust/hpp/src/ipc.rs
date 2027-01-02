@@ -238,13 +238,12 @@ pub async fn dispatch(
             manager.cancel(text(p, "requestId")?).await;
             Value::Null
         }
-        "media.prepare" | "live.prepare" | "article.prepare" => json!(
+        "media.prepare" | "live.prepare" => json!(
             manager
                 .prepare_content_selected(
                     text(p, "id")?,
                     match action.as_str() {
                         "live.prepare" => "live.resolve",
-                        "article.prepare" => "articles.getDetail",
                         _ => "media.resolvePlayback",
                     },
                     p["args"].clone(),

@@ -402,7 +402,7 @@ impl PluginManager {
         let id = uuid::Uuid::new_v4().to_string();
         let mut urls = vec![];
         for asset in assets {
-            let asset = crate::model::resource(asset, meta.allow_insecure_http)?;
+            let asset = crate::model::resource(asset, self.allow_http())?;
             let mut asset = if let Some(url) = asset.as_str() {
                 json!({"url":url})
             } else {
@@ -471,18 +471,14 @@ impl PluginManager {
         let _playback = self.playback_gate.read().await;
         if !matches!(
             method,
-            "media.resolvePlayback" | "live.resolve" | "articles.getDetail"
+            "media.resolvePlayback" | "live.resolve"
         ) {
             return Err(PluginError::invalid("未知播放能力"));
         }
         let budget = self
             .meta(plugin_id)
             .await?
-            .budget(if method == "articles.getDetail" {
-                "media.resolvePlayback"
-            } else {
-                method
-            });
+            .budget(method);
         let result = tokio::time::timeout(
             budget,
             self.prepare_inner(
@@ -528,22 +524,10 @@ impl PluginManager {
             .call(
                 plugin_id,
                 method,
-                if method == "articles.getDetail" {
-                    json!({"id":params["articleId"]})
-                } else {
-                    params.clone()
-                },
+                params.clone(),
                 request_id.clone(),
             )
             .await?;
-        if method == "articles.getDetail" {
-            // Article metadata never becomes media-session transport configuration.
-            playback = crate::model::playback(
-                json!({"streams":playback["streams"]}),
-                self.meta(plugin_id).await?.allow_insecure_http,
-                false,
-            )?;
-        }
         let mut selected = playback["streams"]
             .get(selection.stream_index)
             .cloned()

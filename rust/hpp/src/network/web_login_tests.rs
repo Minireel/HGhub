@@ -3,11 +3,7 @@ use super::*;
 const SITE: &str = "https://accounts.example.invalid";
 const PAGE: &str = "https://accounts.example.invalid/me";
 fn network(dir: &std::path::Path) -> Network {
-    let meta = Meta::parse(
-        json!({"id":"fixture.web-login","protocol":1,"name":"fixture","version":"1.0.0"}),
-    )
-    .unwrap();
-    Network::new(meta, dir.into(), Some(false), Default::default()).unwrap()
+    Network::new(dir.into(), Some(false), Default::default()).unwrap()
 }
 fn marker(value: &str) -> Value {
     json!({"name":"session", "value":value, "domain":"example.invalid", "hostOnly":false,
@@ -24,6 +20,41 @@ fn rotation() -> HeaderMap {
         HeaderValue::from_static("session=; Max-Age=0; Path=/me; Domain=example.invalid; Secure"),
     );
     headers
+}
+
+#[test]
+fn http_login_follows_mode_and_isolates_scheme_and_secure_cookies() {
+    use crate::web_login::{LoginCompletion, LoginRequest};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut net = network(dir.path());
+    let page = "http://accounts.example.invalid/me";
+    let params = json!({"url":"http://accounts.example.invalid/login",
+        "doneWhen":{"urlPrefix":page, "cookieNames":["session"]}});
+    net.strict_override = Some(true);
+    assert!(matches!(LoginRequest::parse(params.clone(), &net), Err(e) if e.code == "NETWORK"));
+    net.strict_override = Some(false);
+    let request = LoginRequest::parse(params, &net).unwrap();
+    let completion = |url: &str, secure: bool| {
+        let mut cookie = marker("http");
+        cookie["secure"] = json!(secure);
+        LoginCompletion {
+            final_url: url.into(),
+            cookies: vec![cookie],
+        }
+    };
+    assert!(request.commit(completion(PAGE, false), &net).is_err());
+    assert!(request.commit(completion(page, true), &net).is_err());
+    request.commit(completion(page, false), &net).unwrap();
+    assert_eq!(
+        net.request_cookies(&Url::parse(page).unwrap(), true).1,
+        "session=http"
+    );
+    assert_eq!(net.request_cookies(&Url::parse(PAGE).unwrap(), true).1, "");
+    net.strict_override = Some(true);
+    assert!(request.commit(completion(page, false), &net).is_err());
+    net.cookies("clear", json!({"url":page})).unwrap();
+    assert_eq!(net.request_cookies(&Url::parse(page).unwrap(), true).1, "");
 }
 
 #[test]

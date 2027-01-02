@@ -1,6 +1,6 @@
 # 制作第一个插件
 
-交付一个 UTF-8 ES 模块，只导出 `meta` 和默认工厂。文件不超过 2 MiB，不使用外部 import。下载[完整虚构示例](../../examples/plugin-hello.js)，在插件设置填写自己控制的 HTTPS MP4 地址后验证播放。示例没有外部测试视频依赖。
+交付一个 UTF-8 ES 模块，只导出 `meta` 和默认工厂。文件不超过 2 MiB，不使用外部 import。下载[完整虚构示例](../../examples/plugin-hello.js)，在插件设置填写自己控制的 HTTPS MP4 地址后验证播放。示例没有外部测试视频依赖。Flutter 宿主测试自建 HTTP 或内网站点时需关闭严格安全模式，插件无需声明 HTTP 权限。
 
 ```js
 export const meta = { id: 'example.hello', name: '虚构示例', version: '1.0.0', protocol: 1 };

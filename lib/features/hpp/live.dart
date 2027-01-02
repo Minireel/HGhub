@@ -8,6 +8,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../skeleton.dart';
 import '../../overlays.dart';
+import '../../ui/ui.dart';
 import '../../playback/local_playback.dart';
 import '../../playback/session.dart';
 import 'catalog.dart';
@@ -252,7 +253,7 @@ class _ChannelsState extends State<_Channels> {
                   trailing: const Icon(LucideIcons.play, size: 18),
                   onTap: () => Navigator.push(
                     context,
-                    MaterialPageRoute<void>(
+                    HGPageRoute<void>(
                       builder: (_) =>
                           _LiveViewer(host: host, plugin: plugin, channel: row),
                     ),

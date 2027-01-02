@@ -102,19 +102,61 @@ class PlaybackSession extends MediaSession {
     this.item,
     super.media,
     Json? prior,
-    super.title,
-  ) : resume = Duration(
-        milliseconds:
-            (((prior == null
-                            ? media['playback']['resumeSec']
-                            : prior['completed'] == true
-                            ? 0
-                            : prior['positionSec']) ??
-                        0) *
-                    1000)
-                .round(),
-      );
+    super.title, {
+    this.reportProgress = false,
+  }) : resume = Duration(
+         milliseconds:
+             (((prior == null
+                             ? media['playback']['resumeSec']
+                             : prior['completed'] == true
+                             ? 0
+                             : prior['positionSec']) ??
+                         0) *
+                     1000)
+                 .round(),
+       );
   final EpisodeKey key;
+  final bool reportProgress;
+  DateTime? _lastReport;
+  bool _running = false;
+  bool _authFailed = false;
+  Future<void> _reports = Future.value();
+
+  void report(PlayerState state, DateTime now, {bool leaving = false}) {
+    if (!reportProgress || _authFailed) return;
+    final String event;
+    if (state.completed) {
+      if (_lastReport == null) return;
+      event = 'end';
+      _lastReport = null;
+      _running = false;
+    } else if (leaving || !state.playing) {
+      if (!_running) return;
+      event = 'pause';
+      _running = false;
+    } else {
+      if (state.position <= Duration.zero) return;
+      _running = true;
+      if (_lastReport != null &&
+          now.difference(_lastReport!) < const Duration(seconds: 30)) {
+        return;
+      }
+      event = _lastReport == null ? 'start' : 'heartbeat';
+      _lastReport = now;
+    }
+    final position = state.position.inMilliseconds / 1000;
+    final duration = state.duration.inMilliseconds / 1000;
+    _reports = _reports.then((_) async {
+      if (_authFailed) return;
+      try {
+        await host.reportProgress(key, event, position, duration);
+      } on PluginFailure catch (e) {
+        // Do not retry an expired account on every heartbeat.
+        _authFailed = e.code == 'AUTH_REQUIRED' || e.code == 'AUTH_EXPIRED';
+      }
+    });
+  }
+
   final Json item;
   @override
   final Duration resume;
@@ -241,9 +283,10 @@ class PlaybackSession extends MediaSession {
       final now = DateTime.now().millisecondsSinceEpoch;
       final int? deadline = prepared['playback']['expiresAt'];
       final ttl = now + _prefetchTtl.inMilliseconds;
-      job.until = ((deadline == null ? ttl : deadline.clamp(now, ttl)) -
-              _expirySafety.inMilliseconds)
-          .clamp(now, ttl);
+      job.until =
+          ((deadline == null ? ttl : deadline.clamp(now, ttl)) -
+                  _expirySafety.inMilliseconds)
+              .clamp(now, ttl);
       if (job.until <= now + _expirySafety.inMilliseconds) {
         await job.expire();
         return;
@@ -274,15 +317,17 @@ class PlaybackSession extends MediaSession {
   Future<Json?> takePrepared(EpisodeKey target) async {
     final job = _next;
     if (job == null) return null;
+    if (job.key?.episode != target.episode ||
+        key.playlist != target.playlist ||
+        key.media != target.media ||
+        key.plugin != target.plugin) {
+      await cancelNext();
+      return null;
+    }
     await job.ready;
     if (job != _next || closed) return null;
     final media = job.media;
-    if (media == null ||
-        job.key?.episode != target.episode ||
-        key.playlist != target.playlist ||
-        key.media != target.media ||
-        key.plugin != target.plugin ||
-        DateTime.now().millisecondsSinceEpoch >= job.until) {
+    if (media == null || DateTime.now().millisecondsSinceEpoch >= job.until) {
       await cancelNext();
       return null;
     }
@@ -330,6 +375,7 @@ class PlaybackSession extends MediaSession {
         prepared,
         prior,
         "${item['title']} · ${episode['label'] ?? episode['index']}",
+        reportProgress: reportProgress,
       );
     } finally {
       refreshing = null;
@@ -414,10 +460,7 @@ class _PreparedNext {
   }
 
   void _retryWarm(double position) {
-    retry = Timer(
-      const Duration(seconds: 10),
-      () => warm(position),
-    );
+    retry = Timer(const Duration(seconds: 10), () => warm(position));
   }
 
   void detach() {

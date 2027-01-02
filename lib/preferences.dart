@@ -22,6 +22,8 @@ class Preferences extends ChangeNotifier {
   List<String> get homeIds =>
       (_data['home']?['ids'] as List?)?.cast<String>() ?? [];
   List<String>? get searchIds => (_data['searchIds'] as List?)?.cast<String>();
+  List<String> get mobileOrder =>
+      (_data['mobileOrder'] as List?)?.cast<String>() ?? const [];
   List<String> get searchHistory =>
       (_data['searchHistory'] as List?)?.cast<String>() ?? const [];
 

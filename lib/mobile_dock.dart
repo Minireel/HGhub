@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-class _MobileDock extends StatelessWidget {
+class _MobileDock extends StatefulWidget {
   const _MobileDock({
     required this.tab,
     required this.morph,
@@ -17,13 +17,70 @@ class _MobileDock extends StatelessWidget {
   final VoidCallback? toTop;
 
   @override
+  State<_MobileDock> createState() => _MobileDockState();
+}
+
+class _MobileDockState extends State<_MobileDock>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _indicator = AnimationController.unbounded(
+    vsync: this,
+    value: _slotOf(widget.tab).toDouble(),
+  );
+  bool _dragging = false;
+  int _dragTarget = 0;
+
+  static int _slotOf(int tab) => switch (tab) {
+    0 => 0,
+    1 => 1,
+    _ => 2,
+  };
+
+  static double _rubberBand(double value, double min, double max) {
+    if (value < min) return min - (min - value) * .28;
+    if (value > max) return max + (value - max) * .28;
+    return value;
+  }
+
+  void _springTo(double target, {double? velocity}) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _indicator.value = target;
+      return;
+    }
+    _indicator.animateWith(
+      SpringSimulation(
+        HGSpring.snappy,
+        _indicator.value,
+        target,
+        velocity ?? _indicator.velocity,
+      ),
+    );
+  }
+
+  @override
+  void didUpdateWidget(_MobileDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.tab != widget.tab && !_dragging) {
+      _springTo(_slotOf(widget.tab).toDouble());
+    }
+  }
+
+  @override
+  void dispose() {
+    _indicator.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final dark = colors.brightness == Brightness.dark;
     final fg = colors.onSurface;
     final tint = colors.surfaceContainerHigh;
     final active = colors.primary;
-    const diameter = 54.0;
+    final morph = widget.morph;
+    final tab = widget.tab;
+    final toTop = widget.toTop;
+    const diameter = 56.0;
     const spacing = 10.0;
     final glass = LiquidGlassScope.of(context);
     const shadows = [
@@ -76,20 +133,30 @@ class _MobileDock extends StatelessWidget {
       );
     }
 
-    final radius = BorderRadius.circular(28 * morph);
-    Widget destination(int index, String name) {
-      final selected = index == tab;
+    final radius = BorderRadius.circular(30 * morph);
+    final pillFill = dark
+        ? Colors.white.withValues(alpha: .16 * morph)
+        : Colors.white.withValues(alpha: .76 * morph);
+    final pillBorder = dark
+        ? Colors.white.withValues(alpha: .18 * morph)
+        : Colors.white.withValues(alpha: .9 * morph);
+
+    Widget destination(int slot, int index, String name) {
+      final selected = _dragging ? slot == _dragTarget : index == tab;
       final color = Color.lerp(
         index == 0 ? white : Colors.white70,
-        selected ? colors.onPrimary : fg,
+        selected ? active : fg.withValues(alpha: .78),
         morph,
       );
       return Expanded(
         child: Semantics(
-          selected: selected,
+          selected: index == tab,
           button: true,
           child: InkWell(
-            onTap: () => select(index),
+            onTap: () {
+              if (index != tab) HapticFeedback.selectionClick();
+              widget.select(index);
+            },
             borderRadius: radius,
             child: Center(
               child: FittedBox(
@@ -125,55 +192,136 @@ class _MobileDock extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 9) * morph,
           child: SizedBox(
-            height: 48 + 8 * morph,
+            height: 48 + 12 * morph,
             child: TweenAnimationBuilder<double>(
               tween: Tween(end: toTop == null ? 0 : 1),
               duration: hgMotion(context, 250),
               curve: toTop == null
                   ? const Cubic(.22, 1.1, .4, 1.04)
                   : Curves.easeInOutCubic,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: radius,
-                      color: Colors.black.withValues(alpha: 1 - morph),
-                    ),
-                    child: morph == 0
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final trackWidth = math.max(1.0, constraints.maxWidth - 10 * morph);
+                  final slotWidth = trackWidth / 3;
+                  return GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onHorizontalDragStart: morph < .5
                         ? null
-                        : fade(morph, surface(const SizedBox.expand(), radius)),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.all(4 * morph),
+                        : (_) {
+                            _indicator.stop();
+                            setState(() {
+                              _dragging = true;
+                              _dragTarget = _slotOf(tab);
+                            });
+                          },
+                    onHorizontalDragUpdate: morph < .5
+                        ? null
+                        : (details) {
+                            final next = _rubberBand(
+                              _indicator.value + details.delta.dx / slotWidth,
+                              0,
+                              2,
+                            );
+                            _indicator.value = next;
+                            final snapped = next.round().clamp(0, 2);
+                            if (snapped != _dragTarget) {
+                              HapticFeedback.selectionClick();
+                              setState(() => _dragTarget = snapped);
+                            }
+                          },
+                    onHorizontalDragEnd: morph < .5
+                        ? null
+                        : (details) {
+                            final snapped = _indicator.value.round().clamp(0, 2);
+                            final targetTab = _MobileDock.destinations[snapped].$1;
+                            setState(() => _dragging = false);
+                            _springTo(
+                              snapped.toDouble(),
+                              velocity: details.velocity.pixelsPerSecond.dx / slotWidth,
+                            );
+                            if (targetTab != tab) widget.select(targetTab);
+                          },
+                    onHorizontalDragCancel: () {
+                      if (!_dragging) return;
+                      setState(() => _dragging = false);
+                      _springTo(_slotOf(tab).toDouble());
+                    },
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        AnimatedAlign(
-                          alignment: Alignment(tab == 3 ? 1 : tab - 1.0, 0),
-                          curve: Curves.easeOutCubic,
-                          duration: hgMotion(context, 240),
-                          child: FractionallySizedBox(
-                            widthFactor: 1 / 3,
-                            heightFactor: 1,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                borderRadius: radius,
-                                color: active.withValues(alpha: morph),
-                              ),
-                            ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: radius,
+                            color: Colors.black.withValues(alpha: 1 - morph),
                           ),
+                          child: morph == 0
+                              ? null
+                              : fade(morph, surface(const SizedBox.expand(), radius)),
                         ),
-                        Row(
-                          children: [
-                            for (final (index, name) in destinations)
-                              destination(index, name),
-                          ],
+                        Padding(
+                          padding: EdgeInsets.all(5 * morph),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (morph > 0)
+                                AnimatedBuilder(
+                                  animation: _indicator,
+                                  builder: (_, child) {
+                                    final pos = _indicator.value;
+                                    final speed = _dragging
+                                        ? (pos - pos.round()).abs() * .16
+                                        : (_indicator.velocity.abs() * .018).clamp(0.0, .14);
+                                    final sx = 1 + speed;
+                                    final sy = 1 - speed * .35;
+                                    return Align(
+                                      alignment: Alignment((pos - 1.0), 0),
+                                      child: FractionallySizedBox(
+                                        widthFactor: 1 / 3,
+                                        heightFactor: 1,
+                                        child: Transform.scale(
+                                          scaleX: sx,
+                                          scaleY: sy,
+                                          child: child,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(25 * morph),
+                                      color: pillFill,
+                                      border: Border.all(
+                                        color: pillBorder,
+                                        width: .75,
+                                      ),
+                                      boxShadow: dark
+                                          ? null
+                                          : [
+                                              BoxShadow(
+                                                color: colors.primary.withValues(
+                                                  alpha: .08 * morph,
+                                                ),
+                                                blurRadius: 8,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ],
+                                    ),
+                                  ),
+                                ),
+                              Row(
+                                children: [
+                                  for (final (slot, (index, name))
+                                      in _MobileDock.destinations.indexed)
+                                    destination(slot, index, name),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
+                  );
+                },
               ),
               builder: (context, progress, capsule) {
                 final t = progress.clamp(0.0, 1.0);
@@ -219,7 +367,7 @@ class _MobileDock extends StatelessWidget {
                                 child: IconButton(
                                   key: const ValueKey('dock-action'),
                                   tooltip: toTop == null ? '搜索' : '回到顶部',
-                                  onPressed: tab == 0 ? null : toTop ?? search,
+                                  onPressed: tab == 0 ? null : toTop ?? widget.search,
                                   icon: CustomPaint(
                                     size: const Size.square(25),
                                     painter: _SearchArrow(fg, t),

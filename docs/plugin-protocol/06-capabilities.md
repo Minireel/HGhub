@@ -30,7 +30,6 @@ export default function (hg) {
 | `catalog` | `getCategories` `list` `getFilters?` | 分类页与筛选 |
 | `search` | `search` `getFilters?` `suggest?` `trending?` | 搜索页、聚合搜索、换源 |
 | `live` | `getGroups` `listChannels` `resolve` `getProgrammes?` | 直播频道 |
-| `articles` | `list` `getDetail` | 图文 |
 | `comments` | `list` `send?` `like?` | 评论面板 |
 | `interact` | `like?` `favorite?` `follow?` | 点赞、收藏、关注按钮 |
 | `auth` | `getMethods` `submit` `getProfile` `logout` | 插件页的登录表单 |
@@ -269,33 +268,10 @@ interface Programme {
 - `reason: "refresh"` 与点播相同，必须重新取得有效地址；直播频道可建立与点播相同的媒体会话和解析链。
 - 节目单（`getProgrammes`）可选；宿主在用户打开频道详情时才请求。
 
-## 9. `articles`
+## 9. 已移除的文章能力
 
-```ts
-articles: {
-  list(params: PageParams, ctx): Page<ArticleItem>
-  getDetail(params: { id: string }, ctx): ArticleDetail
-}
-
-interface ArticleItem {
-  id: string;
-  title: string;
-  summary?: string;
-  cover?: ImageRef;
-  tags?: string[];
-  author?: Author;
-  stats?: { likes?: number; comments?: number; favorites?: number; hot?: number };
-  publishedAt?: number;
-  mediaId?: string;          // 关联的作品，宿主提供跳转
-}
-
-interface ArticleDetail extends ArticleItem {
-  contentHtml?: string;      // 富文本正文，宿主清洗后渲染（05 §9）
-  contentText?: string;      // 纯文本正文
-  streams?: Stream[];        // 文内附带的视频
-  interaction?: { liked?: boolean; favorited?: boolean };
-}
-```
+HPP 1.0 不提供文章列表、文章详情、富文本正文或文内媒体。旧插件工厂返回的 `articles` 命名空间会被忽略，
+其中的方法不会出现在能力清单，也不能通过宿主调用。文章评论与互动目标不再支持。
 
 ## 10. `comments`
 
@@ -308,7 +284,6 @@ comments: {
 
 type CommentTarget =
   | { kind: "media"; mediaId: string; episodeId?: string }
-  | { kind: "article"; articleId: string }
   | { kind: "replies"; commentId: string };      // 某条评论的回复
 
 interface Comment {
@@ -339,8 +314,7 @@ interact: {
 }
 
 type InteractTarget =
-  | { kind: "media"; mediaId: string; episodeId?: string }
-  | { kind: "article"; articleId: string };
+  | { kind: "media"; mediaId: string; episodeId?: string };
 ```
 
 这些是**账号侧**的操作，会改动上游的数据，需要登录；未登录时插件抛 `AUTH_REQUIRED`。

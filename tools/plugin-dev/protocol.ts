@@ -14,7 +14,9 @@ export interface PluginMeta {
   description?: string; author?: string; homepage?: string; updateUrl?: string; matches?: string[]; linkDomains?: string[];
   defaultHeaders?: Record<string, string>; timeouts?: Partial<Record<"read" | "playback" | "login" | "transform", number>>;
   features?: string[]; requires?: { type: "feature" | "api"; name: string }[];
-  allowInsecureHttp?: boolean; mature?: boolean; settings?: Setting[];
+  /** @deprecated Ignored by the Flutter host. Only the user's strict security mode controls HTTP. */
+  allowInsecureHttp?: boolean;
+  mature?: boolean; settings?: Setting[];
 }
 export type MediaType = "movie" | "series" | "anime" | "variety" | "documentary" | "short" | "live" | "other";
 export type Codec = "h264" | "hevc" | "av1";
@@ -63,9 +65,7 @@ export interface Form { title?: string; description?: string; fields: FormField[
 export interface UserProfile { id: string; name: string; avatar?: ImageRef; description?: string; stats?: Record<string, number> }
 export interface AuthMethod { id: string; label: string; form?: Form }
 export type AuthResult = { status: "ok"; user: UserProfile } | { status: "next"; form: Form };
-export interface ArticleItem { id: string; title: string; summary?: string; cover?: ImageRef; tags?: string[]; author?: Author; stats?: Partial<Record<"likes" | "comments" | "favorites" | "hot", number>>; publishedAt?: number; mediaId?: string }
-export interface ArticleDetail extends ArticleItem { contentHtml?: string; contentText?: string; streams?: Stream[]; interaction?: { liked?: boolean; favorited?: boolean } }
-export type CommentTarget = { kind: "media"; mediaId: string; episodeId?: string } | { kind: "article"; articleId: string } | { kind: "replies"; commentId: string };
+export type CommentTarget = { kind: "media"; mediaId: string; episodeId?: string } | { kind: "replies"; commentId: string };
 export interface Comment { id: string; author: { id?: string; name: string; avatar?: ImageRef }; text: string; createdAt?: number; likes?: number; liked?: boolean; replyCount?: number; replies?: Comment[]; pinned?: boolean; region?: string }
 export type InteractTarget = Exclude<CommentTarget, { kind: "replies" }>;
 export interface Channel { id: string; name: string; logo?: ImageRef; number?: number; groupId?: string; now?: string }
@@ -79,7 +79,6 @@ export interface Plugin {
   feed?: { list: Method<PageParams, Page<MediaItem>> };
   catalog?: { getCategories: Method<Record<string, never>, Category[]>; list: Method<PageParams & { categoryId: string; filters?: Record<string, string[]>; sort?: string }, Page<MediaItem>>; getFilters?: Method<{ categoryId: string }, { filters?: Filter[]; sorts?: FilterOption[] }> };
   live?: { getGroups: Method<Record<string, never>, { id: string; label: string }[]>; listChannels: Method<PageParams & { groupId?: string }, Page<Channel>>; resolve: Method<{ channelId: string; serverId?: string; codecs: Codec[]; maxHeight?: number; reason: PlaybackReason }, PlaybackInfo>; getProgrammes?: Method<{ channelId: string; from: number; to: number }, Programme[]> };
-  articles?: { list: Method<PageParams, Page<ArticleItem>>; getDetail: Method<{ id: string }, ArticleDetail> };
   comments?: { list: Method<PageParams & { target: CommentTarget }, Page<Comment>>; send?: Method<{ target: CommentTarget; text: string }, Comment | void>; like?: Method<{ commentId: string; on: boolean }, void> };
   interact?: { like?: Method<{ target: InteractTarget; on: boolean }, void>; favorite?: Method<{ target: InteractTarget; on: boolean; folderId?: string }, void>; follow?: Method<{ authorId: string; on: boolean }, void> };
   auth?: { getMethods: Method<Record<string, never>, { methods: AuthMethod[]; registerUrl?: string }>; submit: Method<{ methodId: string; values: Record<string, string> }, AuthResult>; getProfile: Method<Record<string, never>, UserProfile | null>; logout: Method<Record<string, never>, void> };

@@ -9,6 +9,35 @@ import 'package:hghub/preferences.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 class _Host extends Fake implements Hpp {
+  final cloudCalls = <String>[];
+  @override
+  Future<void> interact(
+    String id,
+    String method,
+    String media,
+    bool on,
+    String request, {
+    String? folder,
+  }) async {
+    cloudCalls.add('$method:$media:$on:$folder');
+    if (!on) throw PluginFailure({'code': 'NETWORK', 'message': '操作失败'});
+  }
+
+  @override
+  Future<List<Json>> folders(String id, String request) async => [
+    {'id': 'a', 'label': '电影'},
+  ];
+  @override
+  Future<void> follow(
+    String id,
+    String author,
+    bool on,
+    String request,
+  ) async => cloudCalls.add('follow:$author:$on');
+  int ticks = 0;
+  @override
+  Future<Json> tickUpdates() async => {'changed': ++ticks == 1};
+
   Json? sentTarget;
   Json? likedComment;
   Json? sent;
@@ -17,6 +46,7 @@ class _Host extends Fake implements Hpp {
     'id': media,
     'title': '剧名',
     'description': '剧集简介',
+    'author': {'id': 'author', 'name': '作者'},
     'playlists': [
       {
         'id': 'p',
@@ -134,6 +164,53 @@ class _Host extends Fake implements Hpp {
 
 void main() {
   testWidgets(
+    'Cloud actions select folders, keep confirmed state on failure and follow the author',
+    (t) async {
+      final host = _Host();
+      final plugin = Plugin({
+        'meta': {'id': 'p', 'name': '来源'},
+        'enabled': true,
+        'status': 'ready',
+        'methods': [
+          'interact.like',
+          'interact.favorite',
+          'interact.follow',
+          'library.listFolders',
+        ],
+      });
+      await t.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EpisodePicker(
+              hpp: host,
+              plugin: plugin,
+              item: {'id': 'm', 'title': '剧名'},
+              initial: '详情',
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      for (final text in ['云端收藏', '电影', '作者关注', '关注作者', '云端点赞', '云端点赞']) {
+        await t.tap(find.text(text));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+      }
+      expect(host.cloudCalls, [
+        'interact.favorite:m:true:a',
+        'follow:author:true',
+        'interact.like:m:true:null',
+        'interact.like:m:false:null',
+      ]);
+      expect(find.text('已关注'), findsOneWidget);
+      expect(find.textContaining('操作失败'), findsOneWidget);
+      expect(
+        t.widget<FilterChip>(find.widgetWithText(FilterChip, '云端点赞')).selected,
+        isTrue,
+      );
+    },
+  );
+  testWidgets(
     'Windows home starts during handwriting without waiting for updates',
     (t) async {
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -158,6 +235,13 @@ void main() {
       host.updates.complete({'changed': false});
       await t.pumpAndSettle();
       expect(host.opened, hasLength(1));
+      await t.pump(const Duration(seconds: 5));
+      await t.pump();
+      expect(host.ticks, 1);
+      expect(host.lists, 2);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+      expect(host.ticks, 1);
     },
   );
   testWidgets(
@@ -165,6 +249,8 @@ void main() {
     (t) async {
       final host = _Host();
       final signature = await t.runAsync(Signature.load);
+      preferences.set('mobileOrder', ['removed', 'restricted']);
+      addTearDown(() => preferences.set('mobileOrder', <String>[]));
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = const Size(360, 640);
       addTearDown(t.view.resetDevicePixelRatio);
@@ -182,11 +268,26 @@ void main() {
       expect(host.lists, 1);
       expect(host.requested, isNotEmpty);
       expect(host.opened, hasLength(1));
+      expect(
+        t
+            .widget<HomeFeed>(find.byType(HomeFeed))
+            .initialPlugins!
+            .map((p) => p.id),
+        ['restricted', 'feed'],
+      );
       expect(find.byTooltip('搜索').hitTestable(), findsNothing);
+      host.updates.complete({'changed': false});
       await t.pump(const Duration(milliseconds: 1350));
       expect(t.takeException(), isNull);
       await t.pumpAndSettle();
       expect(host.opened, hasLength(1));
+      await t.pump(const Duration(seconds: 5));
+      await t.pump();
+      expect(host.ticks, 1);
+      expect(host.lists, 2);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 6));
+      expect(host.ticks, 1);
     },
   );
   testWidgets('Right panel switches media tabs and closes before player', (

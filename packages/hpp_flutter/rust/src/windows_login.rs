@@ -322,6 +322,15 @@ impl LoginBar {
     }
 }
 
+fn login_address(origin: &url::Origin) -> String {
+    let address = origin.ascii_serialization();
+    if address.starts_with("http://") {
+        format!("不安全 · {address}")
+    } else {
+        address
+    }
+}
+
 fn show(request: Arc<LoginRequest>, cancel: CancellationToken) -> Result<LoginCompletion> {
     let window = LoginWindow::new(request.title.as_deref().unwrap_or("网页登录"))?;
     let handle = window.handle();
@@ -337,11 +346,11 @@ fn show(request: Arc<LoginRequest>, cancel: CancellationToken) -> Result<LoginCo
         .with_devtools(false)
         .with_download_started_handler(|_, _| false)
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-        .with_navigation_handler(|raw| {
-            network_policy::parse_target(&raw).is_ok_and(|url| url.scheme() == "https")
-        })
+        .with_navigation_handler(|raw| network_policy::parse_target(&raw).is_ok())
         .with_on_page_load_handler(move |event, raw| {
-            if matches!(event, PageLoadEvent::Finished) && raw.starts_with("https://") {
+            if matches!(event, PageLoadEvent::Finished)
+                && network_policy::parse_target(&raw).is_ok()
+            {
                 loaded.set(loaded.get().saturating_add(1));
             }
         })
@@ -372,7 +381,7 @@ fn show(request: Arc<LoginRequest>, cancel: CancellationToken) -> Result<LoginCo
     }
     let start = url::Url::parse(&request.url).map_err(native_error)?;
     let mut origin = start.origin();
-    let bar = LoginBar::new(window.0, &origin.ascii_serialization())?;
+    let bar = LoginBar::new(window.0, &login_address(&origin))?;
     bar.layout(window.0, &view)?;
     if cancel.is_cancelled() {
         return Err(PluginError::cancelled());
@@ -412,13 +421,10 @@ fn show(request: Arc<LoginRequest>, cancel: CancellationToken) -> Result<LoginCo
                 let raw = view.url().map_err(native_error)?;
                 if !raw.is_empty() {
                     let page = url::Url::parse(&raw).map_err(native_error)?;
-                    if page.scheme() == "https" && page.origin() != origin {
+                    if matches!(page.scheme(), "https" | "http") && page.origin() != origin {
                         origin = page.origin();
                         unsafe {
-                            SetWindowTextW(
-                                bar.address,
-                                &HSTRING::from(origin.ascii_serialization()),
-                            )
+                            SetWindowTextW(bar.address, &HSTRING::from(login_address(&origin)))
                         }
                         .map_err(native_error)?;
                     }

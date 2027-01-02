@@ -72,6 +72,15 @@ Future<void> main() async {
         (await h.search(p.id, query, h.requestId()))['items'][0]['title'];
     check(await search('write') == 'signed-in:false', 'write');
     check(await search('check') == 'signed-in:true', 'cache hit');
+    await h.setStrict(true);
+    try {
+      await search('check');
+      throw StateError('strict mode reused an HTTP response');
+    } on PluginFailure catch (error) {
+      check(error.code == 'NETWORK', 'unexpected block: $error');
+    }
+    await h.setStrict(false);
+    check(await search('check') == 'signed-in:true', 'HTTP not restored');
     final media = await h.prepare(
       EpisodeKey(p.id, 'work', 'p', 'e'),
       h.requestId(),

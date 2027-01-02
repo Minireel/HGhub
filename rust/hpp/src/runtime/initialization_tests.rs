@@ -14,13 +14,7 @@ async fn dropping_initialization_stops_pending_and_running_factory() {
         .unwrap();
         let store = Arc::new(Store::open(dir.path().join("store.json")).unwrap());
         let network = Arc::new(
-            Network::new(
-                meta.clone(),
-                dir.path().into(),
-                Some(false),
-                Default::default(),
-            )
-            .unwrap(),
+            Network::new(dir.path().into(), Some(false), Default::default()).unwrap(),
         );
         let logs: Logs = Default::default();
         let source = format!(

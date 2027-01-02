@@ -62,8 +62,7 @@ async fn fixture() -> (String, Arc<Fixture>, tokio::task::JoinHandle<()>) {
 }
 
 fn network(dir: &std::path::Path) -> Arc<Network> {
-    let meta = Meta::parse(json!({"id":"fixture.scheduling","name":"Scheduling","protocol":1,"version":"1.0.0","allowInsecureHttp":true})).unwrap();
-    Arc::new(Network::new(meta, dir.into(), Some(false), Default::default()).unwrap())
+    Arc::new(Network::new(dir.into(), Some(false), Default::default()).unwrap())
 }
 
 async fn until(test: impl Fn() -> bool) {
@@ -339,11 +338,8 @@ async fn cooldown_is_shared_across_plugins_and_queues_and_cancellation_removes_q
         .unwrap();
     assert_eq!(response.json()["status"], 503);
     let other_dir = tempfile::tempdir().unwrap();
-    let mut meta = network.meta.clone();
-    meta.id = "fixture.other".into();
     let other = Arc::new(
         Network::new(
-            meta,
             other_dir.path().into(),
             Some(false),
             network.cooldown.clone(),

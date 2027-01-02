@@ -137,6 +137,9 @@ pub fn parse_target_with_mode(raw: &str, strict: bool) -> Result<Url, String> {
     {
         return Err("目标只允许不带认证信息的 HTTP(S) 地址".into());
     }
+    if strict && url.scheme() == "http" {
+        return Err("严格安全模式下仅允许 HTTPS 地址".into());
+    }
     match url.host().ok_or("目标缺少主机名")? {
         Host::Ipv4(ip) if strict => check_ip(ip.into())?,
         Host::Ipv6(ip) if strict => check_ip(ip.into())?,
@@ -248,11 +251,7 @@ pub fn redirect_target_with_mode(
     strict: bool,
 ) -> Result<Url, String> {
     let next = current.join(location).map_err(|_| "重定向地址无效")?;
-    let next = parse_target_with_mode(next.as_str(), strict)?;
-    if strict && current.scheme() == "https" && next.scheme() != "https" {
-        return Err("禁止 HTTPS 降级重定向".into());
-    }
-    Ok(next)
+    parse_target_with_mode(next.as_str(), strict)
 }
 
 #[cfg(test)]
@@ -362,19 +361,21 @@ mod tests {
     #[test]
     fn alternate_spellings_and_unsafe_urls_are_blocked() {
         for raw in [
-            "http://127.1/",
-            "http://2130706433/",
-            "http://0x7f000001/",
-            "http://[::ffff:192.168.0.1]/",
-            "http://localhost./",
-            "http://foo.local/",
+            "https://127.1/",
+            "https://2130706433/",
+            "https://0x7f000001/",
+            "https://[::ffff:192.168.0.1]/",
+            "https://localhost./",
+            "https://foo.local/",
             "file:///etc/passwd",
             "https://user:secret@example.com/",
             "https://example.com/\n",
         ] {
             assert!(parse_target(raw).is_err(), "{raw}");
         }
-        assert!(parse_target("http://198.18.0.1/video").is_ok());
+        assert!(parse_target("https://198.18.0.1/video").is_ok());
+        assert!(parse_target_with_mode("http://example.com/video", true).is_err());
+        assert!(parse_target_with_mode("http://example.com/video", false).is_ok());
     }
 
     #[test]
@@ -388,6 +389,7 @@ mod tests {
         let current = Url::parse("https://example.com/media").unwrap();
         assert!(redirect_target(&current, "//127.0.0.1/private").is_err());
         assert!(redirect_target(&current, "http://example.com/media").is_err());
+        assert!(redirect_target_with_mode(&current, "http://example.com/media", false).is_ok());
         assert!(redirect_target(&current, "https://198.19.0.1/media").is_ok());
         assert_eq!(
             redirect_target(&current, "/next").unwrap().as_str(),

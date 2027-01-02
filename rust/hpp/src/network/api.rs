@@ -183,9 +183,6 @@ impl Network {
         let next = target
             .join(location)
             .map_err(|_| PluginError::new("NETWORK", "重定向地址无效"))?;
-        if target.scheme() == "https" && next.scheme() != "https" {
-            return Err(PluginError::new("NETWORK", "禁止 HTTPS 降级"));
-        }
         self.target(next.as_str()).map(Some)
     }
 

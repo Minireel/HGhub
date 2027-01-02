@@ -44,7 +44,7 @@ async fn cache_retry_stale_and_cookie_opt_out() {
     let m = PluginManager::with_mode(dir.path().into(), Some(false)).unwrap();
     let code = format!(
         r#"
-      export const meta={{id:"fixture.cache",name:"缓存测试",version:"1.0.0",protocol:1,allowInsecureHttp:true}};
+      export const meta={{id:"fixture.cache",name:"缓存测试",version:"1.0.0",protocol:1}};
       export default hg=>({{
         media:{{getDetail(){{return {{id:"one",title:"one",playlists:[{{id:"main",episodes:[]}}]}};}},resolvePlayback(){{return {{streams:[{{url:"https://fixture.invalid/a.mp4",format:"progressive"}}]}};}}}},
         search:{{async search({{query}}){{const r=await hg.http.fetch({{url:"{base}/"+query,responseType:"json",credentials:query==="cookie"?"include":"omit",cache:{{ttlSec:query==="stale"?0.01:60,staleIfErrorSec:60}},retry:query==="flaky"?1:0}});return {{items:[{{id:"one",title:r.fromCache+":"+r.data.count}}]}};}}}}
@@ -111,7 +111,7 @@ async fn repeated_response_headers_are_joined_and_split_no_store_is_not_cached()
     let m = PluginManager::with_mode(dir.path().into(), Some(false)).unwrap();
     let code = format!(
         r#"
-      export const meta={{id:"fixture.headers",name:"响应头测试",version:"1.0.0",protocol:1,allowInsecureHttp:true}};
+      export const meta={{id:"fixture.headers",name:"响应头测试",version:"1.0.0",protocol:1}};
       export default hg=>({{
         media:{{getDetail(){{return {{id:"one",title:"one",playlists:[{{id:"main",episodes:[]}}]}};}},resolvePlayback(){{return {{streams:[{{url:"https://fixture.invalid/a.mp4",format:"progressive"}}]}};}}}},
         search:{{async search(){{const r=await hg.http.fetch({{url:"{base}/split",responseType:"json",credentials:"omit",cache:{{ttlSec:60}}}});return {{items:[{{id:"one",title:JSON.stringify([r.fromCache,r.data.count,r.headers["cache-control"],r.headers.link])}}]}};}}}}

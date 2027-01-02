@@ -3,7 +3,7 @@ use serde_json::json;
 use std::sync::Arc;
 
 #[test]
-fn live_article_results_validate_and_isolate_bad_rows() {
+fn live_results_validate_and_isolate_bad_rows() {
     let channels = model::validate_result(
         "live.listChannels",
         json!({"items":[
@@ -25,33 +25,11 @@ fn live_article_results_validate_and_isolate_bad_rows() {
     )
     .unwrap();
     assert_eq!(programmes.as_array().unwrap().len(), 1);
-    let article = model::validate_result("articles.getDetail", json!({"id":"one","title":"One","contentHtml":"<script>inert data</script>","interaction":{"liked":false,"unknown":true},"unknown":true}), false).unwrap();
-    assert_eq!(article["contentHtml"], "<script>inert data</script>");
-    assert!(article.get("unknown").is_none());
-    assert!(article["interaction"].get("unknown").is_none());
-    assert!(model::validate_result(
-        "articles.getDetail",
-        json!({"id":"one","title":"One","streams":[]}),
-        false
-    )
-    .is_ok());
-    assert!(model::validate_result(
-        "articles.getDetail",
-        json!({"id":"one","title":"One","contentHtml":{}}),
-        false
-    )
-    .is_err());
-    let large = model::validate_result(
-        "articles.getDetail",
-        json!({"id":"one","title":"One","contentHtml":"果".repeat(200_000)}),
-        false,
-    )
-    .unwrap();
-    assert!(large["contentHtml"].as_str().unwrap().len() <= 512 * 1024);
+    assert!(model::validate_result("articles.getDetail", json!({}), false).is_err());
 }
 
 #[tokio::test]
-async fn pure_live_initializes_and_uses_shared_proxy_without_vod_namespace() {
+async fn pure_live_ignores_legacy_articles_and_uses_shared_proxy_without_vod_namespace() {
     let dir = tempfile::tempdir().unwrap();
     let host = Arc::new(PluginManager::with_mode(dir.path().into(), Some(false)).unwrap());
     let code = include_str!("fixtures/extra-content.js")
@@ -64,21 +42,23 @@ async fn pure_live_initializes_and_uses_shared_proxy_without_vod_namespace() {
         "live.listChannels",
         "live.resolve",
         "live.getProgrammes",
-        "articles.list",
-        "articles.getDetail",
     ] {
         assert!(p.methods.iter().any(|m| m == method));
     }
-    for (method, params) in [
-        (
-            "live.resolve",
-            json!({"channelId":"channel:one","reason":"play","codecs":["h264"]}),
-        ),
-        (
-            "articles.getDetail",
-            json!({"articleId":"article:html","reason":"play","codecs":["h264"]}),
-        ),
-    ] {
+    assert!(!p.methods.iter().any(|m| m.starts_with("articles.")));
+    assert!(host
+        .call(
+            "fixture.extra",
+            "articles.list",
+            json!({}),
+            "legacy-article-call".into(),
+        )
+        .await
+        .is_err());
+    for (method, params) in [(
+        "live.resolve",
+        json!({"channelId":"channel:one","reason":"play","codecs":["h264"]}),
+    )] {
         let prepared = host
             .prepare_content_selected(
                 "fixture.extra",

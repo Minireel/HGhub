@@ -12,8 +12,6 @@ pub(crate) fn supports(m: &str) -> bool {
             | "live.getGroups"
             | "live.listChannels"
             | "live.getProgrammes"
-            | "articles.list"
-            | "articles.getDetail"
             | "catalog.getCategories"
             | "catalog.getFilters"
             | "search.getFilters"
@@ -271,8 +269,6 @@ pub(crate) fn validate(m: &str, v: Value, http: bool, w: &mut Vec<String>) -> Re
             keep(&mut o, &["title", "description", "startAt", "endAt"]);
             Ok(Value::Object(o))
         }),
-        "articles.list" => page(v, m, w, |v, w| article(v, http, false, w)),
-        "articles.getDetail" => article(v, http, true, w),
         "home.getSections" => page(v, m, w, |v, w| {
             let mut o = object(v)?;
             id(&o, "id")?;
@@ -347,102 +343,4 @@ pub(crate) fn validate(m: &str, v: Value, http: bool, w: &mut Vec<String>) -> Re
         }
         _ => Err(PluginError::internal(format!("{m}: 必须无返回值"))),
     }
-}
-
-fn article(v: Value, http: bool, detail: bool, w: &mut Vec<String>) -> Result<Value> {
-    let mut o = object(v)?;
-    id(&o, "id")?;
-    required(&o, "title")?;
-    text(&mut o, "title", 200)?;
-    text(&mut o, "summary", 5000)?;
-    count(&o, "publishedAt")?;
-    if o.contains_key("mediaId") {
-        id(&o, "mediaId")?;
-    }
-    if let Some(v) = o.remove("cover") {
-        o.insert("cover".into(), model::resource(v, http)?);
-    }
-    if let Some(v) = o.remove("author") {
-        o.insert("author".into(), author(v, http)?);
-    }
-    if let Some(v) = o.remove("tags") {
-        let tags = rows(v, 20, "tags", w, |v, _| {
-            v.as_str()
-                .map(|s| Value::String(s.chars().take(30).collect()))
-                .ok_or_else(|| PluginError::internal("tag 必须为文本"))
-        })?;
-        o.insert("tags".into(), tags);
-    }
-    if let Some(v) = o.remove("stats") {
-        let mut s = object(v)?;
-        keep(&mut s, &["likes", "comments", "favorites", "hot"]);
-        for key in ["likes", "comments", "favorites", "hot"] {
-            count(&s, key)?;
-        }
-        o.insert("stats".into(), Value::Object(s));
-    }
-    if detail {
-        for key in ["contentHtml", "contentText"] {
-            if let Some(v) = o.get_mut(key) {
-                let s = v
-                    .as_str()
-                    .ok_or_else(|| PluginError::internal(format!("{key} 必须为文本")))?;
-                if s.len() > 512 * 1024 {
-                    let mut end = 512 * 1024;
-                    while !s.is_char_boundary(end) {
-                        end -= 1;
-                    }
-                    *v = Value::String(s[..end].to_string());
-                    w.push(format!("{key}: 正文已截断"));
-                }
-            }
-        }
-        if let Some(v) = o.remove("streams") {
-            if v.as_array().is_some_and(Vec::is_empty) {
-                o.insert("streams".into(), v);
-            } else {
-                let streams = model::playback(serde_json::json!({"streams":v}), http, false)?;
-                o.insert("streams".into(), streams["streams"].clone());
-            }
-        }
-        if let Some(v) = o.remove("interaction") {
-            let mut state = object(interaction(v)?)?;
-            keep(&mut state, &["liked", "favorited"]);
-            o.insert("interaction".into(), Value::Object(state));
-        }
-        keep(
-            &mut o,
-            &[
-                "id",
-                "title",
-                "summary",
-                "cover",
-                "tags",
-                "author",
-                "stats",
-                "publishedAt",
-                "mediaId",
-                "contentHtml",
-                "contentText",
-                "streams",
-                "interaction",
-            ],
-        );
-    } else {
-        keep(
-            &mut o,
-            &[
-                "id",
-                "title",
-                "summary",
-                "cover",
-                "tags",
-                "author",
-                "stats",
-                "publishedAt",
-                "mediaId",
-            ],
-        );
-    }
-    Ok(Value::Object(o))
 }
