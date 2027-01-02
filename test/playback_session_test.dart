@@ -21,6 +21,8 @@ class _Host extends Fake implements Hpp {
 
   int serial = 0;
   bool fail = false;
+  PluginFailure? failure;
+  int warmTtlMs = 120000;
   Completer<Json>? pending;
   final preparing = Completer<void>();
   int? nextExpiresAt;
@@ -59,6 +61,7 @@ class _Host extends Fake implements Hpp {
       preparing.complete();
       return pending!.future;
     }
+    if (failure case final error?) throw error;
     if (fail) {
       throw PluginFailure({'code': 'NETWORK', 'message': 'unavailable'});
     }
@@ -73,9 +76,12 @@ class _Host extends Fake implements Hpp {
   }
 
   @override
-  Future<int> preload(String session, double position) async {
+  Future<({int bytes, int ttlMs})> preload(
+    String session,
+    double position,
+  ) async {
     calls.add('bytes:$session:$position');
-    return 2048;
+    return (bytes: 2048, ttlMs: warmTtlMs);
   }
 
   @override

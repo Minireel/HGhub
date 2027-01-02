@@ -184,7 +184,6 @@ class PlaybackSession extends MediaSession {
   static const _prefetchTtl = Duration(minutes: 10);
   static const _expirySafety = Duration(seconds: 5);
   static const _prepareRetryDelay = Duration(seconds: 10);
-  static const _warmRefreshAge = Duration(seconds: 90);
 
   Future<Json?> _neighbor(int direction, _PreparedNext? job) async {
     if (closed || key.playlist == null) return null;
@@ -236,7 +235,7 @@ class PlaybackSession extends MediaSession {
     return rows[target];
   }
 
-  Future<void> warmNext() async {
+  Future<void> warmNext({bool nearEnd = false}) async {
     if (closed || key.playlist == null) return;
     final job = _next ??= _PreparedNext(host);
     if (job.ready == null) {
@@ -246,13 +245,13 @@ class PlaybackSession extends MediaSession {
       if (job != _next || closed) return;
       final now = DateTime.now().millisecondsSinceEpoch;
       if (job.media != null && job.until > now + _expirySafety.inMilliseconds) {
-        if (job.warmedAt == null ||
-            DateTime.now().difference(job.warmedAt!) >= _warmRefreshAge) {
+        if (job.warmUntil == null ||
+            nearEnd && !DateTime.now().isBefore(job.warmUntil!)) {
           unawaited(job.warm(job.position));
         }
         return;
       }
-      if (!job.canRetry(DateTime.now())) return;
+      if (!job.canRetry(DateTime.now(), nearEnd)) return;
       job.begin(() => _prepareNext(job));
     }
     await job.ready;
@@ -289,6 +288,7 @@ class PlaybackSession extends MediaSession {
               .clamp(now, ttl);
       if (job.until <= now + _expirySafety.inMilliseconds) {
         await job.expire();
+        job.fail(DateTime.now());
         return;
       }
       job.setReady(now);
@@ -299,10 +299,10 @@ class PlaybackSession extends MediaSession {
           ? 0
           : prior['positionSec'] ?? 0;
       unawaited(job.warm(position.toDouble()));
-    } on PluginFailure {
+    } on PluginFailure catch (e) {
       // A speculative failure must never interrupt the active episode. Keep
       // the key so later near-end callbacks can retry after the cooldown.
-      job.fail(DateTime.now());
+      job.fail(DateTime.now(), e);
     } finally {
       job.request = null;
     }
@@ -400,15 +400,15 @@ class _PreparedNext {
   bool claimed = false;
   String status = 'idle';
   int attempts = 0;
-  int warmAttempts = 0;
+  int warmFailures = 0, warmSuccesses = 0;
+  bool terminal = false, nearEndRetried = false;
   bool warming = false;
-  DateTime? retryAfter, warmedAt;
+  DateTime? retryAfter, warmUntil, warmAfter;
   double position = 0;
   int until = 0;
   Timer? expiry, retry;
 
   void begin(Future<void> Function() action) {
-    attempts++;
     status = 'pending';
     ready = action().whenComplete(() {
       if (status == 'pending') status = 'ready';
@@ -417,50 +417,104 @@ class _PreparedNext {
 
   void setReady(int now) {
     status = 'ready';
+    attempts = 0;
+    nearEndRetried = false;
+    warmFailures = 0;
+    warmSuccesses = 0;
+    warmUntil = null;
+    warmAfter = null;
     retryAfter = DateTime.fromMillisecondsSinceEpoch(
       now + const Duration(seconds: 30).inMilliseconds,
     );
   }
 
-  void fail(DateTime now) {
+  void fail(DateTime now, [PluginFailure? error]) {
     status = 'failed';
-    retryAfter = now.add(PlaybackSession._prepareRetryDelay);
+    attempts++;
+    terminal =
+        error != null &&
+        (error.fields['retryable'] == false ||
+            const {
+              'AUTH_REQUIRED',
+              'AUTH_INVALID',
+              'AUTH_EXPIRED',
+              'NOT_FOUND',
+              'CONTENT_LOCKED',
+              'UPSTREAM_CHANGED',
+              'INTERACTION_REQUIRED',
+              'INVALID_ARGUMENT',
+              'STORAGE_FULL',
+              'UNSUPPORTED',
+            }.contains(error.code));
+    final num? seconds = error?.fields['retryAfterSec'];
+    final delay = seconds != null
+        ? Duration(milliseconds: (seconds * 1000).ceil())
+        : error?.code == 'RATE_LIMITED'
+        ? const Duration(seconds: 60)
+        : PlaybackSession._prepareRetryDelay;
+    retryAfter = now.add(
+      delay < PlaybackSession._prepareRetryDelay
+          ? PlaybackSession._prepareRetryDelay
+          : delay,
+    );
   }
 
   void empty() {
     status = 'empty';
-    attempts = 3;
+    terminal = true;
   }
 
-  bool canRetry(DateTime now) =>
-      !cancelled &&
-      (status == 'failed' || status == 'expired') &&
-      attempts < 3 &&
-      (retryAfter == null || !now.isBefore(retryAfter!));
+  bool canRetry(DateTime now, bool nearEnd) {
+    if (cancelled ||
+        terminal ||
+        (status != 'failed' && status != 'expired') ||
+        retryAfter != null && now.isBefore(retryAfter!)) {
+      return false;
+    }
+    if (attempts < 3) return true;
+    if (!nearEnd || nearEndRetried) return false;
+    nearEndRetried = true;
+    return true;
+  }
 
   Future<void> warm(double position) async {
-    if (cancelled || media == null || claimed || warming || warmAttempts >= 3) {
+    if (cancelled ||
+        media == null ||
+        claimed ||
+        warming ||
+        warmFailures >= 3 ||
+        warmSuccesses >= 12 ||
+        warmAfter != null && DateTime.now().isBefore(warmAfter!)) {
       return;
     }
     this.position = position;
     warming = true;
-    warmAttempts++;
+    final prepared = media!;
     try {
-      final bytes = await host.preload(media!['sessionId'], position);
-      if (!cancelled && bytes > 0) {
-        warmedAt = DateTime.now();
-      } else if (!cancelled && bytes == 0 && warmAttempts < 3) {
+      final result = await host.preload(prepared['sessionId'], position);
+      if (cancelled || media != prepared) return;
+      if (result.bytes > 0 && result.ttlMs > 0) {
+        warmFailures = 0;
+        warmSuccesses++;
+        warmUntil = DateTime.now().add(Duration(milliseconds: result.ttlMs));
+        warmAfter = DateTime.now().add(const Duration(seconds: 1));
+      } else {
         _retryWarm(position);
       }
     } on PluginFailure {
-      if (!cancelled && warmAttempts < 3) _retryWarm(position);
+      if (!cancelled && media == prepared) _retryWarm(position);
     } finally {
       warming = false;
     }
   }
 
   void _retryWarm(double position) {
-    retry = Timer(const Duration(seconds: 10), () => warm(position));
+    warmFailures++;
+    warmAfter = DateTime.now().add(const Duration(seconds: 10));
+    if (warmFailures < 3) {
+      retry?.cancel();
+      retry = Timer(const Duration(seconds: 10), () => warm(position));
+    }
   }
 
   void detach() {

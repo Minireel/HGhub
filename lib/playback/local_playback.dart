@@ -68,7 +68,7 @@ class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
         (state.duration - position).inSeconds > 60) {
       return;
     }
-    session!.warmNext().catchError(report);
+    session!.warmNext(nearEnd: true).catchError(report);
   }
 
   void _preferencesChanged() {

@@ -370,10 +370,17 @@ class Hpp {
         'requestId': request,
         'args': {...key.args, 'reason': 'preload'},
       });
-  Future<int> preload(String session, double position) async => (await _send(
-    'media.preload',
-    {'sessionId': session, 'positionSec': position},
-  ))['bytes'];
+  Future<({int bytes, int ttlMs})> preload(
+    String session,
+    double position,
+  ) async {
+    final Json result = await _send('media.preload', {
+      'sessionId': session,
+      'positionSec': position,
+    });
+    return (bytes: result['bytes'] as int, ttlMs: result['ttlMs'] as int);
+  }
+
   Future<void> stopPreload(String session) =>
       _send('media.preload.cancel', {'sessionId': session});
   Future<void> reportProgress(

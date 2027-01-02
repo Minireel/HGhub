@@ -629,12 +629,8 @@ class _CenterState extends State<_Center> {
     overflow: TextOverflow.ellipsis,
     style: TextStyle(color: muted, fontSize: 12),
   );
-  Widget mark(String name, {double size = 34, bool rss = false}) => HGSourceMark(
-    name,
-    size: size,
-    rss: rss,
-    tonal: config.compact,
-  );
+  Widget mark(String name, {double size = 34, bool rss = false}) =>
+      HGSourceMark(name, size: size, rss: rss, tonal: config.compact);
   Widget item(
     String name,
     String sub,
@@ -810,12 +806,7 @@ class _CenterState extends State<_Center> {
   }
 
   Widget installedGroup(List<Plugin> group, Plugin? current) {
-    return ReorderableListView.builder(
-      padding: EdgeInsets.zero,
-      shrinkWrap: true,
-      primary: false,
-      physics: const NeverScrollableScrollPhysics(),
-      buildDefaultDragHandles: false,
+    return SliverReorderableList(
       itemCount: group.length,
       onReorderItem: (from, to) {
         group.insert(to, group.removeAt(from));
@@ -920,27 +911,32 @@ class _CenterState extends State<_Center> {
           ),
         ),
       Expanded(
-        child: ListView(
+        child: CustomScrollView(
           key: ValueKey(subscribed),
-          padding: config.compact ? null : EdgeInsets.zero,
-          children: [
-            if (subscribed) ...[
-              for (final s in feeds)
-                item(
-                  s['name'],
-                  Uri.parse(s['location']).host,
-                  !config.compact && s == feed,
-                  () => chooseFeed(s['id']),
-                  rss: true,
-                ),
-            ] else ...[
+          slivers: [
+            if (subscribed)
+              SliverList.list(
+                children: [
+                  for (final s in feeds)
+                    item(
+                      s['name'],
+                      Uri.parse(s['location']).host,
+                      !config.compact && s == feed,
+                      () => chooseFeed(s['id']),
+                      rss: true,
+                    ),
+                ],
+              )
+            else ...[
               for (final kind in ['source', 'resolver'])
                 if (matches.any((p) => p.meta['kind'] == kind)) ...[
                   if (!config.compact ||
                       matches.any((p) => p.meta["kind"] != "source"))
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
-                      child: note(kind == 'source' ? '数据源' : '解析器'),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 8, 8, 8),
+                        child: note(kind == 'source' ? '数据源' : '解析器'),
+                      ),
                     ),
                   installedGroup(
                     matches.where((p) => p.meta["kind"] == kind).toList(),
