@@ -10,6 +10,7 @@ import '../../skeleton.dart';
 import '../../overlays.dart';
 import '../../ui/ui.dart';
 import '../../playback/local_playback.dart';
+import '../../playback/orientation.dart';
 import '../../playback/session.dart';
 import 'catalog.dart';
 import 'media_results.dart';
@@ -288,7 +289,7 @@ class _LiveViewerState extends State<_LiveViewer> {
   LocalPlayback? playback;
   String? request, error;
   Json? choices;
-  bool rotated = false;
+  final _orientation = PlayerOrientation();
   @override
   void initState() {
     super.initState();
@@ -299,21 +300,11 @@ class _LiveViewerState extends State<_LiveViewer> {
   void dispose() {
     playback?.dispose();
     if (request case final id?) host.cancel(id);
-    if (rotated) rotate(false);
+    _orientation.dispose();
     super.dispose();
   }
 
-  void rotate(bool wide) {
-    rotated = wide;
-    SystemChrome.setPreferredOrientations(
-      wide
-          ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-          : [DeviceOrientation.portraitUp],
-    );
-    SystemChrome.setEnabledSystemUIMode(
-      wide ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-    );
-  }
+  void rotate(bool wide) => _orientation.setLandscape(wide);
 
   Future<void> play({String? server, int? stream}) async {
     if (request != null) return;
@@ -438,7 +429,10 @@ class _LiveViewerState extends State<_LiveViewer> {
                           if (Platform.isAndroid || Platform.isIOS)
                             IconButton(
                               tooltip: '切换方向',
-                              onPressed: () => rotate(!rotated),
+                              onPressed: () => rotate(
+                                MediaQuery.orientationOf(context) !=
+                                    Orientation.landscape,
+                              ),
                               icon: const Icon(
                                 LucideIcons.rotateCw,
                                 color: Colors.white,

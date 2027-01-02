@@ -12,15 +12,18 @@ class MobilePlayer extends StatefulWidget {
     this.source,
     this.full = false,
     this.nextWork,
+    this.forcedLandscape = false,
+    this.onForcedLandscapeChanged,
   });
   final int index;
   final ValueChanged<bool>? onClean;
   final VoidCallback? onMore, onSearch;
   final PlaybackSession? session;
   final Plugin? source;
-  final bool full;
+  final bool full, forcedLandscape;
   final VoidCallback? nextWork;
   final ValueChanged<PlaybackSession>? advance;
+  final ValueChanged<bool>? onForcedLandscapeChanged;
   @override
   State<MobilePlayer> createState() => _MobilePlayerState();
 }
@@ -61,7 +64,12 @@ class _MobilePlayerState extends State<MobilePlayer> {
   @override
   void didUpdateWidget(MobilePlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.full != widget.full) clean = locked = false;
+    if (oldWidget.full != widget.full) {
+      clean = locked = false;
+      if (!widget.full) {
+        _orientation.restore();
+      }
+    }
     playback?.nextWork = widget.nextWork;
   }
 
@@ -136,25 +144,29 @@ class _MobilePlayerState extends State<MobilePlayer> {
   String get title => widget.session?.title ?? _films[widget.index];
   String clock(int seconds) =>
       '${(seconds ~/ 60).toString().padLeft(2, '0')}:${(seconds % 60).toString().padLeft(2, '0')}';
-  void rotate(bool wide) {
-    SystemChrome.setPreferredOrientations(
-      wide
-          ? [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]
-          : [DeviceOrientation.portraitUp],
-    );
-    SystemChrome.setEnabledSystemUIMode(
-      wide ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-    );
-  }
+  late final PlayerOrientation _orientation = PlayerOrientation(
+    forcedLandscape: widget.forcedLandscape,
+    onForcedLandscapeChanged: (value) {
+      if (mounted) setState(() {});
+      final callback = widget.onForcedLandscapeChanged;
+      if (callback == null) return;
+      if (value) {
+        callback(true);
+      } else {
+        scheduleMicrotask(() => callback(false));
+      }
+    },
+  );
+  void rotate(bool wide) => _orientation.setLandscape(wide);
 
   @override
   void dispose() {
     episodeHintTimer?.cancel();
     playback?.dispose();
-    if (widget.onMore == null && widget.session == null) {
-      SystemChrome.setPreferredOrientations([]);
-      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
-    }
+    _orientation.dispose(
+      preserveForcedLandscape:
+          widget.session != null && (widget.onMore == null || widget.full),
+    );
     super.dispose();
   }
 
@@ -588,6 +600,17 @@ class _MobilePlayerState extends State<MobilePlayer> {
 
   Widget fullscreen() {
     final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final forcedLandscape = _orientation.forcedLandscape;
+    final compact = MediaQuery.sizeOf(context).shortestSide < 600;
+    final showExitLandscape = forcedLandscape || (wide && compact);
+    void exitBack() {
+      if (forcedLandscape) {
+        rotate(false);
+      } else {
+        (widget.onMore ?? () => Navigator.pop(context))();
+      }
+    }
+
     final expand = button(
       label(fill ? '原始比例' : '放大铺满', 14, bold: true, color: white),
       () => setState(() => fill = !fill),
@@ -614,14 +637,14 @@ class _MobilePlayerState extends State<MobilePlayer> {
       children: [
         if (wide) lock else volume,
         control(LucideIcons.list, episodes, '选集', scrim: wide),
-        if (wide)
+        if (showExitLandscape)
           control(
             LucideIcons.minimize,
             () => rotate(false),
             '退出横屏',
             scrim: true,
           )
-        else
+        else if (!wide)
           rateButton,
       ],
     );
@@ -660,9 +683,9 @@ class _MobilePlayerState extends State<MobilePlayer> {
         current?.video(fill ? BoxFit.cover : BoxFit.contain) ??
         (widget.index == 0 ? cover(0) : _poster(widget.index));
     return PopScope(
-      canPop: !wide,
+      canPop: !forcedLandscape,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && wide) rotate(false);
+        if (!popped && forcedLandscape) rotate(false);
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle.light,
@@ -711,9 +734,32 @@ class _MobilePlayerState extends State<MobilePlayer> {
                             children: [
                               Row(
                                 children: [
-                                  if (wide)
-                                    expand
-                                  else ...[
+                                  if (wide) ...[
+                                    control(
+                                      LucideIcons.chevronLeft,
+                                      exitBack,
+                                      '返回',
+                                      scrim: true,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    expand,
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        child: Text(
+                                          title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white70,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ] else ...[
                                     control(
                                       LucideIcons.chevronLeft,
                                       widget.onMore ??
@@ -743,23 +789,6 @@ class _MobilePlayerState extends State<MobilePlayer> {
                                       ),
                                     ),
                                   ],
-                                  if (wide)
-                                    Expanded(
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                        ),
-                                        child: Text(
-                                          title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white70,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
                                   actions,
                                 ],
                               ),
@@ -835,11 +864,14 @@ class _MobilePlaybackRoute extends StatefulWidget {
 
 class _MobilePlaybackRouteState extends State<_MobilePlaybackRoute> {
   late PlaybackSession session = widget.session;
+  bool forcedLandscape = false;
 
   @override
   void dispose() {
-    SystemChrome.setPreferredOrientations([]);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    if (forcedLandscape) {
+      SystemChrome.setPreferredOrientations(const []);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     super.dispose();
   }
 
@@ -849,6 +881,10 @@ class _MobilePlaybackRouteState extends State<_MobilePlaybackRoute> {
       key: ObjectKey(session),
       index: 0,
       session: session,
+      forcedLandscape: forcedLandscape,
+      onForcedLandscapeChanged: (value) {
+        if (mounted) setState(() => forcedLandscape = value);
+      },
       advance: (next) => setState(() => session = next),
     ),
   );
