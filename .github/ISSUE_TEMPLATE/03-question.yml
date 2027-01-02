@@ -1,0 +1,22 @@
+name: 使用求助
+description: 安装、设置、插件使用或开发过程中遇到疑问
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先查阅[项目说明](https://github.com/Minireel/HGhub#readme)和[已有问答](https://github.com/Minireel/HGhub/issues?q=is%3Aissue+label%3Aquestion)。每条只问一件事。
+  - type: textarea
+    id: question
+    attributes:
+      label: 想做什么，卡在哪一步？
+      description: 涉及具体设备时，请写上系统和 HGhub 版本。截图和日志请隐去个人信息与凭据。
+    validations:
+      required: true
+  - type: textarea
+    id: attempts
+    attributes:
+      label: 试过哪些办法，结果如何？
+      placeholder: 可以写看过的文档、尝试过的操作，或说明不知道从哪里开始。
+    validations:
+      required: true

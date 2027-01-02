@@ -1,0 +1,29 @@
+name: 功能建议
+description: 描述你在什么场景遇到困难，以及希望怎样改善
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先[搜索已有建议](https://github.com/Minireel/HGhub/issues?q=is%3Aissue+label%3Aenhancement)，相同需求请在原帖补充场景。每条只提一件事。
+  - type: input
+    id: scenario
+    attributes:
+      label: 在什么场景下使用？
+      placeholder: 例如在 Android 上整理几十部已收藏的剧集。
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: 现在最不方便的地方是什么？
+      placeholder: 要逐个打开详情才能取消收藏，返回后还要重新找位置。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 希望怎样完成这件事？
+      placeholder: 在收藏页一次选中多部剧，确认后批量取消收藏，同时保留观看历史。
+    validations:
+      required: true

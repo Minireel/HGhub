@@ -14,7 +14,7 @@
   <a href="#hpp-core">HPP Core</a> ·
   <a href="docs/developers/index.md">插件开发</a> ·
   <a href="docs/DEVELOPMENT.md">参与开发</a> ·
-  <a href="https://github.com/Minireel/HGhub/issues">反馈问题</a>
+  <a href="https://github.com/Minireel/HGhub/issues/new/choose">反馈问题</a>
 </p>
 
 HGhub 是一款通过 JavaScript 插件连接不同内容来源的跨平台视频播放器。在首页滑动换片，在分类里逛片单，或一次搜索多个来源。看到喜欢的作品，打开选集直接看。下次回来，从「我的」接着播。
@@ -116,7 +116,9 @@ Core 与客户端分别维护版本号。插件兼容性以 `hg.env.protocol` �
 
 ## 参与、交流、贡献
 
-欢迎通过 [Issues](https://github.com/Minireel/HGhub/issues) 反馈体验，或向 [`hghub-flutter`](https://github.com/Minireel/HGhub/tree/hghub-flutter) 提交 [Pull Request](https://github.com/Minireel/HGhub/pulls)。报告问题时，请注明分支、提交号、系统和设备，并附上复现步骤。跨平台测试、插件兼容性反馈和文档改进都很有帮助。
+反馈前请先[搜索已有讨论](https://github.com/Minireel/HGhub/issues?q=is%3Aissue)。[新建 Issue](https://github.com/Minireel/HGhub/issues/new/choose) 时选择故障反馈、功能建议或使用求助，每条聚焦一个问题。提建议时，请说明使用场景、遇到的困难和期望的效果。
+
+提交 [Pull Request](https://github.com/Minireel/HGhub/pulls) 时，Tauri 2 选 `main`，Flutter 选 `hghub-flutter`。标题建议写成 `fix(player): 修复切集后画面停留在上一集的问题`。按 [PR 模板](.github/pull_request_template.md) 说明改动和验证结果，GitHub 会根据[文件路径](.github/labeler.yml)自动添加模块标签。
 
 社区交流 · [Linux.DO](https://linux.do/)
 

@@ -1,0 +1,45 @@
+name: 故障反馈
+description: 应用闪退、播放异常，或原本能用的功能失效
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先[搜索已有反馈](https://github.com/Minireel/HGhub/issues?q=is%3Aissue)，同一问题请在原帖补充。每条只报一个问题，标题写清操作和现象。
+  - type: input
+    id: version
+    attributes:
+      label: HGhub 版本或分支
+      placeholder: 例如 v0.0.12，或 hghub-flutter 加提交号
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: 设备和系统版本
+      placeholder: 例如 Pixel 8，Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎样复现？
+      description: 从哪一页开始，依次做了什么？如果偶发，请说明大致频率。
+      placeholder: 打开剧集详情，播放第二集，拖动进度条后立即切到下一集。
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: 预期结果
+      placeholder: 第三集从头播放。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际发生了什么？
+      description: 可附报错、日志或截图。请隐去账号、Cookie、令牌和带签名的链接。
+      placeholder: 画面停在第二集，声音已切到第三集。
+    validations:
+      required: true
