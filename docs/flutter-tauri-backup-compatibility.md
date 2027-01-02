@@ -1,6 +1,8 @@
 # Flutter 与 Tauri 用户数据备份兼容性
 
-本文用于确定首个 Flutter 版本的备份导入、导出范围。备份文件采用 ZIP，内部使用稳定的清单文件描述格式版本，不直接把某个平台的原始目录当作公开格式。
+本文用于确定首个 Flutter 版本的备份导入、导出范围，也作为 Tauri 侧实现的共同契约。备份文件采用 ZIP，内部使用稳定的清单文件描述格式版本，不直接把某个平台的原始目录当作公开格式。
+
+本协议采用单向兼容策略。Tauri 必须能够导入 Flutter 生成的备份。Flutter 只保证自己的格式闭环，不要求读取 Tauri 的私有偏好。两端都应优先使用相同的 HPP 文件和 Flutter 格式的应用偏好，减少转换层数量。
 
 ## 当前数据结构
 
@@ -49,11 +51,28 @@ Tauri 的应用偏好主要保存在 WebView `localStorage`，当前包括以下
 
 `hpp.plugins` 只是插件列表的启动缓存，导入时由 HPP `list` 重新生成，不作为备份内容。
 
-Tauri 的 HPP 文件与 Flutter 同构，因此两端的核心片库、插件组、插件索引和解析器偏好可以使用同一份规范化备份数据。应用偏好不能直接复制原始文件，需要按字段映射。
+Tauri 的 HPP 文件与 Flutter 同构，因此两端的核心片库、插件组、插件索引和解析器偏好可以使用同一份规范化备份数据。应用偏好不能直接复制原始 `localStorage` 值，需要按字段映射成 Flutter 格式。
 
-## 首版导出范围
+## 共同备份格式
 
-导出 ZIP 建议包含以下内容：
+ZIP 根目录必须包含 `manifest.json`。首版清单使用以下结构：
+
+```json
+{
+  "format": "hghub-backup",
+  "version": 1,
+  "sourcePlatform": "flutter",
+  "createdAt": "2027-01-02T00:00:00.000Z",
+  "files": [
+    "hpp/index.json",
+    "app/preferences.json"
+  ]
+}
+```
+
+`files` 是 ZIP 中实际存在的相对路径列表，不包含绝对路径、临时目录或缓存路径。路径使用 `/` 分隔且不得包含 `..`、重复条目或符号链接。`sourcePlatform` 取 `flutter` 或 `tauri`。首版 `version` 固定为 `1`，未知版本必须拒绝导入。
+
+两端都使用以下可迁移文件路径：
 
 ```text
 manifest.json
@@ -65,7 +84,45 @@ hpp/updates.json
 hpp/plugins/<plugin-id>/plugin.js
 app/preferences.json
 app/sources.json
-app/tauri-local-preferences.json   # 仅在来源是 Tauri 时生成，使用白名单字段
+```
+
+`app/preferences.json` 是 Flutter 偏好格式。Tauri 导出时必须把自己的 `localStorage` 字段映射到这个文件，不能把 WebView 原始对象直接写入。Flutter 导出时直接写出自己的 `preferences.json` 内容。`app/sources.json` 同样使用 Flutter 文件格式。
+
+Tauri 可以额外写入下面的文件，供 Tauri 自己保留无法映射的偏好：
+
+```text
+app/tauri-local-preferences.json
+```
+
+该文件不是 Flutter 兼容范围。Flutter 导入时忽略它，Flutter 导出时不生成它。Tauri 导入 Flutter 备份时该文件不存在属于正常情况，Tauri 使用 `app/preferences.json` 和 `app/sources.json` 恢复可映射设置，其余字段使用默认值。
+
+### Flutter 偏好字段
+
+Flutter `app/preferences.json` 的首版字段使用现有 `preferences.json` 键名。Tauri 只需要生成能够表达这些键的 JSON，未能映射的 Tauri 偏好直接忽略：
+
+```text
+home, searchIds, mobileOrder, searchHistory,
+theme, seed, colorStyle, pureBlack, start, columns,
+complete, icons, autoplay, autoNext, preload, fallback, mute
+```
+
+其中 `home` 使用 Flutter 当前的 `{ "mode": string, "ids": string[] }` 结构。`searchIds`、`mobileOrder` 和 `searchHistory` 使用字符串数组。其他字段沿用 Flutter 当前 JSON 类型。
+
+## 首版导出范围
+
+导出 ZIP 包含以下内容，存在的文件才加入 `manifest.files`：
+
+```text
+manifest.json
+hpp/index.json
+hpp/groups.json
+hpp/library.json
+hpp/resolver-preferences.json
+hpp/updates.json
+hpp/plugins/<plugin-id>/plugin.js
+app/preferences.json
+app/sources.json
+app/tauri-local-preferences.json   # 仅 Tauri 生成，Flutter 导入时忽略
 ```
 
 `manifest.json` 至少记录格式版本、生成平台、生成时间和文件清单。应用不应把平台原始路径、临时文件或缓存路径写入清单。
@@ -89,4 +146,4 @@ app/tauri-local-preferences.json   # 仅在来源是 Tauri 时生成，使用白
 4. 片库、进度和来源关联保留原始插件 ID。目标端没有对应插件时可以保留记录，但界面应显示来源不可用。
 5. Tauri 与 Flutter 的应用偏好按白名单字段互相映射，无法映射的字段忽略，不把平台枚举值直接写入另一端。
 
-首版先保证 Flutter 导出和导入闭环，再由 Tauri 按同一清单格式补齐最终版。两端的备份格式和排除范围保持一致，平台差异只存在于应用偏好映射层。
+首版先保证 Flutter 导出和导入闭环。Tauri 侧必须能够读取 Flutter 备份，并在导出时生成同样的 `app/preferences.json` 与 `app/sources.json`。Flutter 不承诺导入 Tauri 私有偏好，平台差异只存在于 Tauri 的应用偏好映射层。
