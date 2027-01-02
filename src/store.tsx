@@ -35,7 +35,7 @@ function useApplication() {
     void setMobileImmersive(true).catch(() => {});
     return () => { void setMobileImmersive(false).catch(() => {}); };
   }, [immersive]);
-  const [strictSecurity, setStrict] = useState(true), [strictSecurityReady, setSecurityReady] = useState(false), [securityPending, setPending] = useState(false);
+  const [strictSecurity, setStrict] = useState(true), [tlsVerify, setTls] = useState(true), [strictSecurityReady, setSecurityReady] = useState(false), [securityPending, setPending] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     document.documentElement.classList.toggle("theme-light", theme === "light"); document.documentElement.style.colorScheme = theme;
@@ -49,13 +49,14 @@ function useApplication() {
     try { localStorage.setItem("hpp.startPage", JSON.stringify(startPage)); localStorage.setItem("hpp.cardColumns", JSON.stringify(cardColumns)); localStorage.setItem("hpp.tabIcons", JSON.stringify(tabIcons)); }
     catch { setError("无法保存应用偏好"); }
   }, [startPage, cardColumns, tabIcons]);
-  useEffect(() => { void invoke<{strict_security:boolean}>("app_boot").then(v => { setStrict(v.strict_security); setSecurityReady(true); }).catch(() => setError("无法读取网络设置")); }, []);
+  useEffect(() => { void invoke<{strict_security:boolean;tls_verify?:boolean}>("app_boot").then(v => { setStrict(v.strict_security); setTls(v.tls_verify !== false); setSecurityReady(true); }).catch(() => setError("无法读取网络设置")); }, []);
   const setStrictSecurity = useCallback(async (strict: boolean) => { setPending(true); try { setStrict(await invoke<boolean>("security_set", { strict })); } finally { setPending(false); } }, []);
+  const setTlsVerify = useCallback(async (verify: boolean) => { setPending(true); try { setTls(await invoke<boolean>("tls_verify_set", { verify })); } finally { setPending(false); } }, []);
   const setTab = useCallback((tab: Tab) => { setTabRaw(tab); setStack([]); }, []);
   const push = useCallback((p: PageInput) => setStack(old => [...old, { ...p, key: crypto.randomUUID() }]), []);
   const replace = useCallback((p: PageInput) => setStack(old => [...old.slice(0, -1), { ...p, key: crypto.randomUUID() }]), []);
   const pop = useCallback(() => setStack(old => old.slice(0, -1)), []);
-  return { watching, setWatching, platform, theme, themePref, setTheme: setThemePref, startPage, setStartPage, cardColumns, setCardColumns, tabIcons, setTabIcons, tab, setTab, stack, push, replace, pop, muteOnStartup, setMuteOnStartup, volume, setVolume, muted, setMuted, theater, setTheater, fs, setFs, clean, setClean, strictSecurity, strictSecurityReady, securityPending, setStrictSecurity, error };
+  return { watching, setWatching, platform, theme, themePref, setTheme: setThemePref, startPage, setStartPage, cardColumns, setCardColumns, tabIcons, setTabIcons, tab, setTab, stack, push, replace, pop, muteOnStartup, setMuteOnStartup, volume, setVolume, muted, setMuted, theater, setTheater, fs, setFs, clean, setClean, strictSecurity, tlsVerify, strictSecurityReady, securityPending, setStrictSecurity, setTlsVerify, error };
 }
 const Context = createContext<ReturnType<typeof useApplication>>(null!);
 export const useStore = () => useContext(Context);

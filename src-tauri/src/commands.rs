@@ -272,12 +272,20 @@ pub fn set_system_bar_color(color: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn app_boot() -> Value {
-    json!({"strict_security":crate::network_policy::strict_security()})
+    json!({
+        "strict_security": crate::network_policy::strict_security(),
+        "tls_verify": crate::network_policy::tls_verify()
+    })
 }
 #[tauri::command]
 pub fn security_set(strict: bool) -> Result<bool, String> {
     crate::network_policy::set_strict_security(strict)?;
     Ok(crate::network_policy::strict_security())
+}
+#[tauri::command]
+pub fn tls_verify_set(verify: bool) -> Result<bool, String> {
+    crate::network_policy::set_tls_verify(verify)?;
+    Ok(crate::network_policy::tls_verify())
 }
 #[tauri::command]
 pub fn debug_log(app: tauri::AppHandle, msg: String) -> Result<(), String> {

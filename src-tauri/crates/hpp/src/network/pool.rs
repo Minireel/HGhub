@@ -22,7 +22,8 @@ type DnsKey = (u64, String, bool);
 static DNS_CACHE: Lazy<Mutex<HashMap<DnsKey, (Instant, Vec<IpAddr>)>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
-static SHARED_CLIENTS: Lazy<Mutex<HashMap<(u64, bool), reqwest::Client>>> =
+type ClientKey = (u64, bool, bool);
+static SHARED_CLIENTS: Lazy<Mutex<HashMap<ClientKey, reqwest::Client>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Reference-counted set of origin hostnames currently executing requests after
@@ -189,11 +190,20 @@ impl Resolve for PolicyDnsResolver {
     }
 }
 
-/// Return a shared HTTP/2-enabled client bound to the current proxy generation and
-/// SSRF policy mode. Never holds a lock across network I/O or DNS resolution.
+/// Return a shared HTTP/2-enabled client with adaptive flow-control windows for
+/// API calls and streaming media, bound to the current proxy generation and SSRF
+/// policy mode. Never holds a lock across network I/O or DNS resolution.
 pub(crate) fn shared_client(strict: bool) -> Result<reqwest::Client> {
+    shared_client_mode(strict, true)
+}
+
+pub(crate) fn shared_insecure_client(strict: bool) -> Result<reqwest::Client> {
+    shared_client_mode(strict, false)
+}
+
+fn shared_client_mode(strict: bool, verify_tls: bool) -> Result<reqwest::Client> {
     let gen = crate::proxy::generation();
-    let key = (gen, strict);
+    let key = (gen, strict, verify_tls);
     {
         let clients = SHARED_CLIENTS.lock().unwrap();
         if let Some(client) = clients.get(&key) {
@@ -219,6 +229,11 @@ pub(crate) fn shared_client(strict: bool) -> Result<reqwest::Client> {
             proxy_hosts,
             allow_system_proxy_dns,
         }));
+    if !verify_tls {
+        builder = builder
+            .danger_accept_invalid_certs(true)
+            .danger_accept_invalid_hostnames(true);
+    }
     builder = if disable_h2 {
         builder.http1_only()
     } else {
@@ -232,7 +247,7 @@ pub(crate) fn shared_client(strict: bool) -> Result<reqwest::Client> {
         .build()
         .map_err(|_| PluginError::new("NETWORK", "无法创建 HTTP 客户端"))?;
     let mut clients = SHARED_CLIENTS.lock().unwrap();
-    clients.retain(|(g, _), _| *g == gen);
+    clients.retain(|(g, _, _), _| *g == gen);
     let entry = clients.entry(key).or_insert_with(|| client.clone());
     Ok(entry.clone())
 }
@@ -246,7 +261,17 @@ mod tests {
         let a = shared_client(false).unwrap();
         let b = shared_client(false).unwrap();
         let _ = (a, b);
-        assert!(SHARED_CLIENTS.lock().unwrap().contains_key(&(crate::proxy::generation(), false)));
+        let insecure = shared_insecure_client(false).unwrap();
+        let _ = insecure;
+        let generation = crate::proxy::generation();
+        assert!(SHARED_CLIENTS
+            .lock()
+            .unwrap()
+            .contains_key(&(generation, false, true)));
+        assert!(SHARED_CLIENTS
+            .lock()
+            .unwrap()
+            .contains_key(&(generation, false, false)));
     }
 
     #[tokio::test]

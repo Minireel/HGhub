@@ -1,10 +1,11 @@
 //! 不可信目标的连接策略。FakeIP 是明确例外，不能把它当作普通私网拒绝。
 use once_cell::sync::Lazy;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 use url::{Host, Url};
 
@@ -44,6 +45,9 @@ pub fn cli_strict_override() -> Option<bool> {
 
 static STRICT: Lazy<AtomicBool> =
     Lazy::new(|| AtomicBool::new(cli_strict_override().unwrap_or(true)));
+static TLS_VERIFY: Lazy<AtomicBool> = Lazy::new(|| AtomicBool::new(true));
+static TLS_INSECURE_ORIGINS: Lazy<Mutex<HashSet<String>>> =
+    Lazy::new(|| Mutex::new(HashSet::new()));
 static SECURITY_FILE: Lazy<RwLock<Option<PathBuf>>> = Lazy::new(|| RwLock::new(None));
 
 /// 当前是否启用严格安全模式（默认开启）。
@@ -51,32 +55,89 @@ pub fn strict_security() -> bool {
     STRICT.load(Ordering::Relaxed)
 }
 
+/// 当前是否校验 HTTPS 证书（默认开启）。
+pub fn tls_verify() -> bool {
+    TLS_VERIFY.load(Ordering::Relaxed)
+}
+
+/// 本次运行中已经确认证书校验失败、允许用不校验客户端访问的站点 origin。
+pub fn tls_insecure_origin(origin: &str) -> bool {
+    TLS_INSECURE_ORIGINS
+        .lock()
+        .map(|origins| origins.contains(origin))
+        .unwrap_or(false)
+}
+
+pub fn remember_tls_insecure_origin(origin: &str) {
+    if let Ok(mut origins) = TLS_INSECURE_ORIGINS.lock() {
+        if origins.len() < 512 {
+            origins.insert(origin.to_string());
+        }
+    }
+}
+
+fn clear_tls_insecure_origins() {
+    if let Ok(mut origins) = TLS_INSECURE_ORIGINS.lock() {
+        origins.clear();
+    }
+}
+
 /// 启动时读取落盘的安全模式设置；若命令行显式指定了 `--no-strict` 等参数，则以命令行参数为准。
 pub fn bind_security(dir: &Path) {
     let path = dir.join("security.json");
+    clear_tls_insecure_origins();
+    let saved = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
     if cli_strict_override().is_none() {
-        if let Ok(text) = std::fs::read_to_string(&path) {
-            if let Ok(v) = serde_json::from_str::<Value>(&text) {
-                if let Some(strict) = v.get("strict").and_then(|x| x.as_bool()) {
-                    STRICT.store(strict, Ordering::Relaxed);
-                }
-            }
+        if let Some(strict) = saved
+            .as_ref()
+            .and_then(|v| v.get("strict"))
+            .and_then(|x| x.as_bool())
+        {
+            STRICT.store(strict, Ordering::Relaxed);
         }
+    }
+    if let Some(verify) = saved
+        .as_ref()
+        .and_then(|v| v.get("tlsVerify"))
+        .and_then(|x| x.as_bool())
+    {
+        TLS_VERIFY.store(verify, Ordering::Relaxed);
     }
     if let Ok(mut f) = SECURITY_FILE.write() {
         *f = Some(path);
     }
 }
 
+fn write_security(path: &Path, strict: bool, tls_verify: bool) -> Result<(), String> {
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(
+        &temp,
+        json!({ "strict": strict, "tlsVerify": tls_verify }).to_string(),
+    )
+    .and_then(|_| std::fs::rename(&temp, path))
+    .map_err(|_| "无法保存安全设置，请检查应用数据目录".to_string())
+}
+
 /// 切换严格安全模式并落盘。
 pub fn set_strict_security(strict: bool) -> Result<(), String> {
     let file = SECURITY_FILE.write().map_err(|_| "安全设置锁失败")?;
     let path = file.as_ref().ok_or("安全设置尚未初始化")?;
-    let temp = path.with_extension("json.tmp");
-    std::fs::write(&temp, json!({ "strict": strict }).to_string())
-        .and_then(|_| std::fs::rename(&temp, path))
-        .map_err(|_| "无法保存安全设置，请检查应用数据目录")?;
+    write_security(path, strict, tls_verify())?;
     STRICT.store(strict, Ordering::Relaxed);
+    Ok(())
+}
+
+/// 切换 HTTPS 证书校验并落盘；关闭后按站点先校验，首次失败时记住到本次运行。
+pub fn set_tls_verify(verify: bool) -> Result<(), String> {
+    let file = SECURITY_FILE.write().map_err(|_| "安全设置锁失败")?;
+    let path = file.as_ref().ok_or("安全设置尚未初始化")?;
+    write_security(path, strict_security(), verify)?;
+    if verify {
+        clear_tls_insecure_origins();
+    }
+    TLS_VERIFY.store(verify, Ordering::Relaxed);
     Ok(())
 }
 
@@ -271,9 +332,11 @@ mod tests {
         let path = dir.join("security.json");
         let previous = SECURITY_FILE.write().unwrap().replace(path.clone());
         let before = strict_security();
+        let before_tls = tls_verify();
         set_strict_security(before).unwrap();
         let saved: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(saved["strict"], before);
+        assert_eq!(saved["tlsVerify"], before_tls);
         *SECURITY_FILE.write().unwrap() = Some(dir.join("missing/security.json"));
         assert!(set_strict_security(!before).is_err());
         assert_eq!(strict_security(), before);
