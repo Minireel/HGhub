@@ -109,14 +109,17 @@ class HomeFeed extends StatefulWidget {
     this.initialPlugins,
     this.onSearch,
     this.onClean,
+    this.forcedLandscape = false,
+    this.onForcedLandscapeChanged,
   });
   final Hpp host;
   final List<Plugin>? initialPlugins;
-  final bool full, active;
+  final bool full, active, forcedLandscape;
   final VoidCallback onFull, manage;
   final VoidCallback? more;
   final VoidCallback? onSearch;
   final ValueChanged<bool>? onClean;
+  final ValueChanged<bool>? onForcedLandscapeChanged;
   @override
   State<HomeFeed> createState() => _HomeFeedState();
 }
@@ -513,6 +516,9 @@ class _HomeFeedState extends State<HomeFeed> {
                           onClean: widget.onClean,
                           onMore: widget.onFull,
                           full: widget.full,
+                          forcedLandscape: widget.forcedLandscape,
+                          onForcedLandscapeChanged:
+                              widget.onForcedLandscapeChanged,
                           nextWork: widget.full ? null : () => turn(1),
                           advance: (s) => setState(() => current = s),
                         ),

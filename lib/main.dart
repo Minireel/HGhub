@@ -41,6 +41,7 @@ import 'features/hpp/plugin_center.dart';
 import 'features/hpp/workspace.dart';
 import 'playback/session.dart';
 import 'playback/local_playback.dart';
+import 'playback/orientation.dart';
 part 'appearance.dart';
 part 'profile.dart';
 part 'settings.dart';

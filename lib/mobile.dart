@@ -120,6 +120,7 @@ class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
   int tab = const [0, 1, 1, 2, 3][preferences.start], source = 0, filter = 0;
   bool clean = false;
   bool homeFull = false;
+  bool homeLandscape = false;
   bool searching = preferences.start == 2,
       subscriptions = false,
       findPlugin = false;
@@ -137,6 +138,10 @@ class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
   Color get muted => colors.onSurfaceVariant;
   @override
   void dispose() {
+    if (homeLandscape) {
+      SystemChrome.setPreferredOrientations(const []);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     query.dispose();
     pluginQuery.dispose();
     host?.dispose();
@@ -147,11 +152,15 @@ class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
   void go(int i, {bool returning = false}) {
     if (tab != i && !returning) history.add(tab);
     FocusManager.instance.primaryFocus?.unfocus();
+    if (homeLandscape) {
+      SystemChrome.setPreferredOrientations(const []);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    }
     setState(() {
       tab = i;
       searching = false;
       findPlugin = false;
-      clean = homeFull = false;
+      clean = homeFull = homeLandscape = false;
     });
   }
 
@@ -160,7 +169,7 @@ class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
       .push(HGPageRoute<void>(builder: (_) => MobilePlayer(index: i)));
   void back() {
     if (homeFull) {
-      if (MediaQuery.orientationOf(context) == Orientation.portrait) {
+      if (!homeLandscape) {
         setState(() => homeFull = clean = false);
       }
       return;
@@ -361,6 +370,10 @@ class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
         initialPlugins: installedPlugins,
         manage: () => go(2),
         full: homeFull,
+        forcedLandscape: homeLandscape,
+        onForcedLandscapeChanged: (value) {
+          if (mounted) setState(() => homeLandscape = value);
+        },
         onFull: () => setState(() => homeFull = !homeFull),
         onSearch: openSearch,
         onClean: (value) => setState(() => clean = value),
