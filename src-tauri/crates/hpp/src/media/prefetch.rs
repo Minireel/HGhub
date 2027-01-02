@@ -930,6 +930,7 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/root.m3u8',format:
         let net = manager.network("fixture.prefetch").await.unwrap();
         let session = Arc::new(Session {
             version: 0,
+            image_batch: false,
             refresh_input: None,
             prepared: Mutex::new(None),
             playback: AtomicBool::new(true),
@@ -1130,6 +1131,7 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/root.m3u8',format:
             .collect();
         let session = Arc::new(Session {
             version: 0,
+            image_batch: false,
             refresh_input: None,
             prepared: Mutex::new(None),
             playback: AtomicBool::new(true),
