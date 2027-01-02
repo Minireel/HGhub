@@ -1,3 +1,4 @@
+mod backup;
 mod commands;
 mod logging;
 #[cfg(target_os = "macos")]
@@ -94,6 +95,9 @@ pub fn run() {
             plugins::hpp_manage,
             plugins::pick_plugin_files,
             plugins::pick_plugin_directory,
+            backup::export_user_data,
+            backup::pick_backup_zip,
+            backup::import_user_data,
             commands::app_boot,
             commands::security_set,
             commands::set_orientation,

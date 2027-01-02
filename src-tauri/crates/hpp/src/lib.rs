@@ -1,5 +1,6 @@
 //! HGhub Plugin Protocol host. No content providers or upstream-specific code.
 mod content;
+pub mod backup;
 pub mod capabilities;
 pub mod error;
 mod forms;
@@ -20,3 +21,4 @@ pub mod wire;
 
 pub use error::{PluginError, Result};
 pub use manager::PluginManager;
+pub use store::atomic_write;

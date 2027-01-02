@@ -382,6 +382,11 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         env:
+          NOTES_0_0_13: |
+            ## 本次更新
+            - 设置「本地数据」新增数据备份导入与导出（ZIP），包含已安装插件、收藏、观看历史、进度、片源设置与订阅策略，用于后续迁移到 Flutter 版本。
+            - 备份不包含插件 Cookie、登录态与插件私有存储，导入后需按插件要求重新登录。
+            - 支持读取 Flutter 版本的备份并自动映射常用偏好设置。
           NOTES_0_0_12: |
             ## 本次更新
             - 移动端播放按钮两侧新增快退、快进 5 秒。全屏拖动进度条被系统中断时，保留原播放位置。
@@ -401,7 +406,7 @@ jobs:
           prerelease: ${{ github.ref_name == 'v0.0.10' }}
           make_latest: ${{ github.ref_name == 'v0.0.10' && 'false' || '' }}
           body: |
-            ${{ github.ref_name == 'v0.0.12' && env.NOTES_0_0_12 || github.ref_name == 'v0.0.11' && env.NOTES_0_0_11 || '' }}
+            ${{ github.ref_name == 'v0.0.13' && env.NOTES_0_0_13 || github.ref_name == 'v0.0.12' && env.NOTES_0_0_12 || github.ref_name == 'v0.0.11' && env.NOTES_0_0_11 || '' }}
 
             ## 初期版本说明
             HGhub 目前处于初期开发阶段，功能和插件接口仍在完善，使用过程中可能遇到问题，欢迎反馈。

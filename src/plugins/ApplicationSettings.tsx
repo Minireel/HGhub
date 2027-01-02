@@ -11,6 +11,7 @@ import { APP_VERSION, isMobile } from "../environment";
 import { useHost } from "./HostContext";
 import { BrowseFrame, Notice } from "./BrowsePages";
 import { pluginError } from "./client";
+import { applyImportedPreferences, collectLocalPrefs, flutterPrefsFromTauri, flutterSourcesFromTauri, restoreLocalPrefs } from "./backupPrefs";
 import { usePluginRequests } from "./usePluginRequests";
 import type { UpdatePolicy } from "./updateClient";
 export default function ApplicationSettings({ onBack }: { onBack: () => void }) {
@@ -61,12 +62,56 @@ export default function ApplicationSettings({ onBack }: { onBack: () => void }) 
           {Object.entries(resolverPrefs).map(([site,id])=><div className="flex gap-2 py-2" key={site}><span className="flex-1 break-all">{site} · {host.plugins.find(p=>p.meta.id===id)?.meta.name||id}</span><button aria-label={`忘记 ${site} 的解析器`} disabled={clearing} onClick={()=>void clearResolver(site)}>忘记</button></div>)}
           {!Object.keys(resolverPrefs).length&&<p>暂无记住的站点。</p>}<button className="mt-3 text-primary" disabled={clearing||!Object.keys(resolverPrefs).length} onClick={()=>void clearResolver()}>清空解析器偏好</button>
         </div></details>
+        <BackupSettings />
       </Section>
       <Section title="网络"><ProxySettings/><Setting icon={<ILockF size={16}/>} title="严格安全模式" description="用于插件与媒体请求。自建服务需要访问局域网时可关闭。"><Toggle label="严格安全模式" on={app.strictSecurity} disabled={!app.strictSecurityReady||app.securityPending} onChange={on=>void app.setStrictSecurity(on).catch(e=>setError(pluginError(e)))}/></Setting></Section>
       <Section title="关于"><Setting icon={<IInfo size={16}/>} title={`HGhub ${APP_VERSION}`} description="由用户自行导入内容源与解析器的插件视频播放器"/><AppUpdateSetting/></Section>
     </div></div></div>
     {picker&&<SourcePicker plugins={available} close={()=>setPicker(false)} manage={()=>app.push({kind:"plugins"})}/>}
   </div>;
+}
+
+function BackupSettings() {
+  const host = useHost();
+  const [busy, setBusy] = useState<"export" | "import" | null>(null), [message, setMessage] = useState(""), [error, setError] = useState("");
+  const doExport = async () => {
+    if (busy) return;
+    setBusy("export"); setError(""); setMessage("");
+    try {
+      const flutterPrefs = flutterPrefsFromTauri(collectLocalPrefs());
+      const path = await invoke<string | null>("export_user_data", {
+        appPreferences: flutterPrefs,
+        appSources: flutterSourcesFromTauri(),
+        tauriLocalPreferences: collectLocalPrefs(),
+      });
+      setMessage(path ? "备份已导出" : "已取消导出");
+    } catch (e) { setError(pluginError(e)); } finally { setBusy(null); }
+  };
+  const doImport = async () => {
+    if (busy) return;
+    setBusy("import"); setError(""); setMessage("");
+    try {
+      const location = await invoke<string | null>("pick_backup_zip");
+      if (!location) { setMessage("已取消导入"); return; }
+      if (!window.confirm("导入备份会覆盖片库、进度、插件设置与订阅（不会覆盖插件 Cookie 和登录存储）；未包含在备份中的现有插件会保留并停用。导入完成后页面将自动刷新，插件需重新登录。是否继续？")) return;
+      const result = await invoke<{ sourcePlatform: string; pluginCount: number; skippedPlugins: string[]; flutterPreferences: unknown; flutterSources: unknown; tauriLocalPreferences: unknown }>("import_user_data", { location });
+      const restored = applyImportedPreferences(result.sourcePlatform, result.flutterPreferences, result.flutterSources, result.tauriLocalPreferences);
+      restoreLocalPrefs(restored);
+      window.dispatchEvent(new Event("hpp.changed"));
+      window.dispatchEvent(new Event("hpp.updates.changed"));
+      window.location.reload();
+    } catch (e) { setError(pluginError(e)); setBusy(null); }
+  };
+  return <>
+    <Setting icon={<IHeart size={16}/>} title="导出数据备份" description="ZIP 包含插件、收藏、历史和设置，不含 Cookie 与登录态">
+      <button className="text-primary" disabled={busy !== null} onClick={() => void doExport()}>{busy === "export" ? "导出中…" : "导出"}</button>
+    </Setting>
+    <Setting icon={<IHeart size={16}/>} title="导入数据备份" description="支持导入 Tauri 与 Flutter 备份，导入后需重新登录插件">
+      <button className="text-primary" disabled={busy !== null} onClick={() => void doImport()}>{busy === "import" ? "导入中…" : "导入"}</button>
+    </Setting>
+    {message && <p className="px-3.5 pb-3 text-xs text-mut" role="status">{message}</p>}
+    {error && <p className="px-3.5 pb-3 text-xs text-danger" role="alert">{error}</p>}
+  </>;
 }
 
 function AppUpdateSetting() {

@@ -71,7 +71,7 @@ pub async fn pick_plugin_files(app: tauri::AppHandle) -> Result<Vec<String>> {
 
 pub struct PluginHost {
     dir: std::path::PathBuf,
-    ready: tokio::sync::OnceCell<Arc<PluginManager>>,
+    ready: tokio::sync::RwLock<Option<Arc<PluginManager>>>,
 }
 impl PluginHost {
     pub fn new(dir: std::path::PathBuf) -> Self {
@@ -79,6 +79,45 @@ impl PluginHost {
             dir,
             ready: Default::default(),
         }
+    }
+    pub fn root_dir(&self) -> std::path::PathBuf {
+        self.dir.clone()
+    }
+    async fn open_manager(&self, app: &tauri::AppHandle) -> Result<Arc<PluginManager>> {
+        let manager = PluginManager::open(self.dir.clone())?
+            .with_document_reader(Arc::new(PickedDocuments(app.clone())));
+        #[cfg(target_os = "windows")]
+        let manager = match crate::windows_login::WindowsLogin::detect() {
+            Some(provider) => manager.with_web_login(Arc::new(provider)),
+            None => manager,
+        };
+        #[cfg(target_os = "android")]
+        let manager = {
+            use tauri::Manager;
+            let provider = app.state::<crate::android_login::AndroidLogin>();
+            if provider.supported().await? {
+                manager.with_web_login(Arc::new(provider.inner().clone()))
+            } else {
+                manager
+            }
+        };
+        Ok(Arc::new(manager))
+    }
+    pub async fn manager(&self, app: tauri::AppHandle) -> Result<Arc<PluginManager>> {
+        if let Some(existing) = self.ready.read().await.clone() {
+            return Ok(existing);
+        }
+        let mut slot = self.ready.write().await;
+        if slot.is_none() {
+            *slot = Some(self.open_manager(&app).await?);
+        }
+        Ok(slot.as_ref().unwrap().clone())
+    }
+    pub async fn reload_from_disk(&self, app: tauri::AppHandle) -> Result<()> {
+        let fresh = self.open_manager(&app).await?;
+        let old = self.ready.write().await.replace(fresh);
+        drop(old);
+        Ok(())
     }
 }
 
@@ -89,28 +128,6 @@ pub async fn hpp_manage(
     action: String,
     params: Value,
 ) -> Result<Value> {
-    let manager = host
-        .ready
-        .get_or_try_init(|| async {
-            let manager = PluginManager::open(host.dir.clone())?
-                .with_document_reader(Arc::new(PickedDocuments(app.clone())));
-            #[cfg(target_os = "windows")]
-            let manager = match crate::windows_login::WindowsLogin::detect() {
-                Some(provider) => manager.with_web_login(Arc::new(provider)),
-                None => manager,
-            };
-            #[cfg(target_os = "android")]
-            let manager = {
-                use tauri::Manager;
-                let provider = app.state::<crate::android_login::AndroidLogin>();
-                if provider.supported().await? {
-                    manager.with_web_login(Arc::new(provider.inner().clone()))
-                } else {
-                    manager
-                }
-            };
-            Ok::<_, hghub_hpp::PluginError>(Arc::new(manager))
-        })
-        .await?;
-    hghub_hpp::ipc::dispatch(manager, action, params).await
+    let manager = host.manager(app).await?;
+    hghub_hpp::ipc::dispatch(&manager, action, params).await
 }
