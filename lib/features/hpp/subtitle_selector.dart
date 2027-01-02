@@ -32,12 +32,14 @@ class _SubtitleSelectorState extends State<SubtitleSelector> {
     final playback = widget.playback;
     final tracks = playback.subtitles;
     if (tracks.isEmpty) return const SizedBox.shrink();
+    final selected = playback.selectedSubtitle;
+    final value = selected >= 0 && selected < tracks.length ? selected : -1;
     return Column(
       children: [
         DropdownButton<int>(
           isExpanded: true,
           borderRadius: BorderRadius.circular(16),
-          value: playback.selectedSubtitle,
+          value: value,
           items: [
             const DropdownMenuItem(value: -1, child: Text('字幕 · 关闭')),
             for (final (i, track) in tracks.indexed)

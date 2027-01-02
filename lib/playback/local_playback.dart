@@ -78,22 +78,31 @@ class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
   List<Json> get subtitles =>
       ((mediaSession?.media['playback']['subtitles'] as List?) ?? const [])
           .cast<Json>();
-  int? _selected;
-  int get selectedSubtitle =>
-      _selected ?? subtitles.indexWhere((t) => t['default'] == true);
+  final _subtitles = SubtitleSelection();
+  int get selectedSubtitle => _subtitles.selectedFor(subtitles);
+
+  Future<void> _applySubtitle(Json? track) => player.setSubtitleTrack(
+    track == null
+        ? SubtitleTrack.no()
+        : SubtitleTrack.uri(
+            track['url'],
+            title: track['label'],
+            language: track['language'],
+          ),
+  );
+
   Future<void> chooseSubtitle(int index) async {
     if (disposed) return;
-    final track = index < 0 ? null : subtitles[index];
-    await player.setSubtitleTrack(
-      track == null
-          ? SubtitleTrack.no()
-          : SubtitleTrack.uri(
-              track['url'],
-              title: track['label'],
-              language: track['language'],
-            ),
-    );
-    if (!disposed) _selected = index;
+    final tracks = subtitles;
+    final valid = index >= 0 && index < tracks.length;
+    await _applySubtitle(valid ? tracks[index] : null);
+    if (disposed) return;
+    if (valid) {
+      _subtitles.select(index, tracks);
+    } else {
+      _subtitles.clear(explicitOff: index < 0);
+    }
+    notifyListeners();
   }
 
   final ValueChanged<PlaybackSession>? advance;
@@ -240,13 +249,16 @@ class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
     await player.open(Media(current.url, start: start), play: play && active);
     if (disposed) return;
     final info = current.media['playback'];
-    final index = selectedSubtitle;
-    if (index >= 0 && index < subtitles.length) {
-      await chooseSubtitle(index);
-    } else if (_selected != null) {
-      await chooseSubtitle(-1);
+    final tracks = subtitles;
+    final hadSelection = _subtitles.index != null || _subtitles.explicitOff;
+    final index = _subtitles.resolveForSession(tracks);
+    if (index >= 0 && index < tracks.length) {
+      await _applySubtitle(tracks[index]);
+    } else if (hadSelection) {
+      await _applySubtitle(null);
     }
     if (disposed) return;
+    notifyListeners();
     if (info['expiresAt'] case final int deadline) {
       final remaining = deadline - DateTime.now().millisecondsSinceEpoch;
       if (remaining > 1000) {
@@ -359,5 +371,148 @@ class LocalPlayback extends ChangeNotifier with WidgetsBindingObserver {
       await mediaSession?.close();
     });
     super.dispose();
+  }
+}
+
+@immutable
+class SubtitleTrackIdentity {
+  const SubtitleTrackIdentity({this.language, this.label, this.format});
+
+  final String? language;
+  final String? label;
+  final String? format;
+
+  static SubtitleTrackIdentity? fromTrack(Json track) {
+    final language = _normalize(track['language'], lower: true);
+    final label = _normalize(track['label']);
+    final format = _normalize(track['format'], lower: true);
+    if (language == null && label == null) return null;
+    return SubtitleTrackIdentity(
+      language: language,
+      label: label,
+      format: format,
+    );
+  }
+
+  static String? _normalize(Object? value, {bool lower = false}) {
+    if (value is! String) return null;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+    return lower ? trimmed.toLowerCase() : trimmed;
+  }
+
+  bool matchesExact(Json track) {
+    final other = fromTrack(track);
+    if (other == null) return false;
+    return language == other.language &&
+        label == other.label &&
+        format == other.format;
+  }
+
+  bool matchesLanguageAndLabel(Json track) {
+    final other = fromTrack(track);
+    if (other == null) return false;
+    return language == other.language && label == other.label;
+  }
+
+  int? findMatch(List<Json> tracks) {
+    final exact = tracks.indexWhere(matchesExact);
+    if (exact >= 0) return exact;
+    final fallback = tracks.indexWhere(matchesLanguageAndLabel);
+    return fallback >= 0 ? fallback : null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is SubtitleTrackIdentity &&
+      language == other.language &&
+      label == other.label &&
+      format == other.format;
+
+  @override
+  int get hashCode => Object.hash(language, label, format);
+}
+
+class SubtitleSelection {
+  int? _index;
+  SubtitleTrackIdentity? _identity;
+  bool _resolved = false;
+  bool _explicitOff = false;
+
+  int? get index => _index;
+  SubtitleTrackIdentity? get identity => _identity;
+  bool get explicitOff => _explicitOff;
+
+  int selectedFor(List<Json> tracks) {
+    if (_explicitOff) return -1;
+    if (_index case final selected?) {
+      if (selected >= 0 && selected < tracks.length) {
+        final track = tracks[selected];
+        if (_identity == null || _identity!.matchesExact(track)) {
+          return selected;
+        }
+      }
+      if (_identity case final identity?) {
+        return identity.findMatch(tracks) ?? -1;
+      }
+      return -1;
+    }
+    if (_resolved) return -1;
+    return tracks.indexWhere((t) => t['default'] == true);
+  }
+
+  int select(int index, List<Json> tracks) {
+    _resolved = true;
+    if (index < 0 || index >= tracks.length) {
+      _index = null;
+      _identity = null;
+      _explicitOff = index < 0;
+      return -1;
+    }
+    _index = index;
+    _identity = SubtitleTrackIdentity.fromTrack(tracks[index]);
+    _explicitOff = false;
+    return index;
+  }
+
+  void clear({bool explicitOff = false}) {
+    _resolved = true;
+    _index = null;
+    _identity = null;
+    _explicitOff = explicitOff;
+  }
+
+  int resolveForSession(List<Json> tracks) {
+    if (_explicitOff) {
+      _resolved = true;
+      _index = null;
+      _identity = null;
+      return -1;
+    }
+    if (_resolved) {
+      if (_index != null) {
+        final matched = _identity?.findMatch(tracks);
+        if (matched != null) {
+          _index = matched;
+          _identity = SubtitleTrackIdentity.fromTrack(tracks[matched]);
+          return matched;
+        }
+        _index = null;
+        _identity = null;
+        return -1;
+      }
+      return -1;
+    }
+    if (tracks.isEmpty) return -1;
+    _resolved = true;
+    final defaultIndex = tracks.indexWhere((t) => t['default'] == true);
+    if (defaultIndex >= 0) {
+      _index = defaultIndex;
+      _identity = SubtitleTrackIdentity.fromTrack(tracks[defaultIndex]);
+      return defaultIndex;
+    }
+    _index = null;
+    _identity = null;
+    return -1;
   }
 }
