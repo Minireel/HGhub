@@ -262,6 +262,14 @@ impl Session {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn hls_bom_is_not_rewritten_as_a_segment() {
+        let output = super::rewrite_hls("\u{feff}#EXTM3U\n#EXTINF:10,\na.ts\n", |raw, _, _| {
+            Ok(format!("local/{raw}"))
+        })
+        .unwrap();
+        assert_eq!(output, "#EXTM3U\n#EXTINF:10,\nlocal/a.ts\n");
+    }
+    #[test]
     fn resolver_matches_host_patterns() {
         assert!(super::matches(
             "api.example.com",
@@ -1249,7 +1257,8 @@ fn rewrite_hls(
     let uri = regex::Regex::new(r#"URI="([^"]*)""#).unwrap();
     let mut output = String::new();
     let mut next_playlist = false;
-    for line in text.lines() {
+    // A leading BOM would hide the "#" of #EXTM3U and turn that line into a URI.
+    for line in text.trim_start_matches('\u{feff}').lines() {
         let trimmed = line.trim();
         if trimmed.starts_with('#') {
             let kind = if trimmed.starts_with("#EXT-X-KEY:")
