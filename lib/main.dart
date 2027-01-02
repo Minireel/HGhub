@@ -19,10 +19,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:prism_ui/liquid_glass.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'preferences.dart';
+import 'skeleton.dart';
 import 'browse_scroll.dart';
 import 'features/hpp/catalog_showcase.dart';
 import 'overlays.dart';
@@ -501,7 +503,24 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                                         if (host == null)
                                           Center(
                                             child: hostError == null
-                                                ? const CircularProgressIndicator()
+                                                ? Padding(
+                                                    padding: EdgeInsets.only(
+                                                      left: rail,
+                                                      top: 52,
+                                                    ),
+                                                    child:
+                                                        section == 1 ||
+                                                            section == 2
+                                                        ? BrowseSkeleton(
+                                                            compact: false,
+                                                            banner:
+                                                                section == 1,
+                                                          )
+                                                        : const SingleChildScrollView(
+                                                            child:
+                                                                SkeletonRows(),
+                                                          ),
+                                                  )
                                                 : TextButton(
                                                     onPressed: startHost,
                                                     child: Text(
@@ -573,9 +592,7 @@ class _PreviewState extends State<Preview> with SingleTickerProviderStateMixin {
                                           child: host == null
                                               ? Center(
                                                   child: hostError == null
-                                                      ? const CircularProgressIndicator(
-                                                          color: white,
-                                                        )
+                                                      ? const HomeSkeleton()
                                                       : TextButton(
                                                           onPressed: startHost,
                                                           child: Text(

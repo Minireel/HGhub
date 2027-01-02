@@ -159,6 +159,13 @@ class _ProfileState extends State<Profile> {
     }
   }
 
+  static const libraryGrid = SliverGridDelegateWithMaxCrossAxisExtent(
+    maxCrossAxisExtent: 128,
+    crossAxisSpacing: 10,
+    mainAxisSpacing: 16,
+    childAspectRatio: .54,
+  );
+
   Widget library(Color shade) {
     if (error != null) {
       return Center(
@@ -166,7 +173,15 @@ class _ProfileState extends State<Profile> {
       );
     }
     if (entries == null) {
-      return const Center(child: CircularProgressIndicator());
+      return widget.compact
+          ? Skeleton(
+              child: GridView.builder(
+                gridDelegate: libraryGrid,
+                itemCount: 12,
+                itemBuilder: (_, _) => const PosterSkeleton(subtitle: true),
+              ),
+            )
+          : const SingleChildScrollView(child: SkeletonRows(large: true));
     }
     final rows = visible
         .where(
@@ -428,12 +443,7 @@ class _ProfileState extends State<Profile> {
               ? GridView.builder(
                   key: PageStorageKey(page),
                   itemCount: rows.length,
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 128,
-                    crossAxisSpacing: 10,
-                    mainAxisSpacing: 16,
-                    childAspectRatio: .54,
-                  ),
+                  gridDelegate: libraryGrid,
                   itemBuilder: buildItem,
                 )
               : ListView.separated(
@@ -492,11 +502,21 @@ class _ProfileState extends State<Profile> {
                       child: Column(
                         spacing: 4,
                         children: [
-                          label(
-                            entries == null ? '–' : '$count',
-                            23,
-                            bold: true,
-                          ),
+                          if (entries == null && error == null)
+                            const SizedBox(
+                              height: 32,
+                              child: Center(
+                                child: Skeleton(
+                                  child: Bone(width: 32, height: 20),
+                                ),
+                              ),
+                            )
+                          else
+                            label(
+                              entries == null ? '–' : '$count',
+                              23,
+                              bold: true,
+                            ),
                           label(name, 12, color: fg.withValues(alpha: .6)),
                         ],
                       ),

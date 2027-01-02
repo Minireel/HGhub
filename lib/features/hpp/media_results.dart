@@ -1,6 +1,33 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'catalog_showcase.dart';
+
+({double width, SliverGridDelegateWithFixedCrossAxisCount delegate}) posterGrid(
+  double available,
+  int columns, {
+  required bool compact,
+}) {
+  final gap = compact ? 8.0 : 16.0;
+  final count = columns > 0
+      ? columns
+      : compact
+      ? (available / 115).floor().clamp(3, 12)
+      : ((available + gap) / 164).round().clamp(3, 12);
+  final width = math.min(220.0, (available + gap) / count - gap);
+  return (
+    width: (width + gap) * count - gap,
+    delegate: SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: count,
+      mainAxisExtent: compact ? width * 1.4 + 30 : (width - 10) * 1.4 + 48,
+      crossAxisSpacing: gap,
+      mainAxisSpacing: compact ? 12 : 18,
+    ),
+  );
+}
 
 class MediaResults {
   MediaResults(
@@ -19,6 +46,7 @@ class MediaResults {
   final used = <String>{};
   String? request, cursor, error;
   int start = 0;
+  bool get initialLoading => request != null && items.isEmpty;
   void close(Hpp host) {
     if (request case final id?) host.cancel(id);
     request = null;
@@ -92,6 +120,47 @@ class MediaResults {
         changed();
       }
     }
+  }
+
+  String? _caption(Json item) {
+    final total = item['totalEpisodes'], aired = item['episodeCount'];
+    if (aired is num && aired > 0 && item['status'] == 'ongoing') {
+      return '更新至${aired.toInt()}集';
+    }
+    if (total is num && total > 1) return '全${total.toInt()}集';
+    if (aired is num && aired > 1) {
+      return item['status'] == 'finished'
+          ? '全${aired.toInt()}集'
+          : '更新至${aired.toInt()}集';
+    }
+    if (item['year'] case final num year) return '${year.toInt()}';
+    return item['badge'] ?? (item['tags'] as List?)?.firstOrNull;
+  }
+
+  Widget shelfPoster(BuildContext context, Json item, VoidCallback open) {
+    final ink = Theme.of(context).colorScheme.onSurface;
+    final url = covers[item['id']] ?? backdrops[item['id']];
+    final placeholder = ColoredBox(
+      color: ink.withValues(alpha: .07),
+      child: Icon(
+        LucideIcons.film,
+        size: 26,
+        color: ink.withValues(alpha: .34),
+      ),
+    );
+    return CatalogPoster(
+      title: item['title'],
+      caption: _caption(item),
+      image: url == null
+          ? placeholder
+          : Image.network(
+              url,
+              cacheWidth: 400,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => placeholder,
+            ),
+      open: open,
+    );
   }
 
   Widget poster(

@@ -45,6 +45,8 @@
 
 字幕专项：`cargo test --manifest-path src-tauri/crates/hpp/Cargo.toml --lib media::subtitles` 检查 SRT 时间轴、UTF-8、UTF-16 BOM、GBK charset 与非法输入；`cargo test --manifest-path src-tauri/crates/hpp/Cargo.toml --test transport srt_tracks` 检查真实 QuickJS 到媒体代理的格式声明、轨道元信息、转换后的 Range/HEAD、坏轨不影响视频及会话释放。设备上另需验证默认字幕、多轨切换、关闭字幕与视频继续播放；专项测试不代表设备验收。
 
+Flutter 可用 `dart run packages/hpp_flutter/tool/parity_smoke.dart` 运行本地闭环模拟。脚本启动回环 HTTP 服务，导入 `tools/plugin-dev/simulation.js`，覆盖表单登录、登录态持久化/过期重登/取消/退出、资料读取、搜索联想/热搜/筛选、空结果、慢响应、搜索和播放失败、直播分组/分页/节目单/准备/换线、点播准备、VTT 与 SRT 字幕、带请求头资源、评论回复/发送/点赞失败、云端目录/分页/关注/授权过期、本地收藏导入、代理探测、存储用量和缓存清理。它验证真实 Rust/QuickJS 宿主与本地资源代理，不代表真实来源、设备解码或正式界面验收。
+
 ```powershell
 pnpm install --frozen-lockfile
 pnpm build

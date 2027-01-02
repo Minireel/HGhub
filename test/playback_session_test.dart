@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hghub/playback/session.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
@@ -5,6 +7,8 @@ import 'package:hpp_flutter/hpp_flutter.dart';
 class _Host extends Fake implements Hpp {
   int serial = 0;
   bool fail = false;
+  int? nextExpiresAt;
+  Completer<Json>? delayedEpisodes;
   final calls = <String>[];
   final cancelled = <String>[];
   @override
@@ -22,12 +26,16 @@ class _Host extends Fake implements Hpp {
     String playlist,
     String cursor,
     String request,
-  ) async => {
-    'items': [
-      {'id': 'e2', 'index': 2, 'label': '02'},
-    ],
-    'next': null,
-  };
+  ) async {
+    if (delayedEpisodes case final pending?) return pending.future;
+    return {
+      'items': [
+        {'id': 'e2', 'index': 2, 'label': '02'},
+      ],
+      'next': null,
+    };
+  }
+
   @override
   Future<Json> prepareNext(EpisodeKey key, String request) async {
     calls.add('prepare:${key.episode}');
@@ -37,7 +45,10 @@ class _Host extends Fake implements Hpp {
     return {
       'sessionId': 'warm',
       'url': 'local://warm',
-      'playback': {'resumeSec': 0},
+      'playback': {
+        'resumeSec': 0,
+        ...?nextExpiresAt == null ? null : {'expiresAt': nextExpiresAt},
+      },
     };
   }
 
@@ -159,4 +170,105 @@ void main() {
       await next?.close();
     },
   );
+
+  test(
+    'near-expired speculative media is released and prepared cold',
+    () async {
+      final host = _Host()
+        ..nextExpiresAt = DateTime.now().millisecondsSinceEpoch + 1000;
+      final playlist = {
+        'id': 'p',
+        'episodes': [
+          {'id': 'e1', 'index': 1},
+          {'id': 'e2', 'index': 2},
+        ],
+      };
+      final session = PlaybackSession(
+        host,
+        const EpisodeKey('src', 'm', 'p', 'e1'),
+        {
+          'id': 'm',
+          'title': 'Title',
+          'playlists': [playlist],
+        },
+        {'sessionId': 'current', 'url': 'local://current', 'playback': {}},
+        null,
+        'Title · 1',
+      );
+
+      await session.warmNext();
+      expect(host.calls, contains('release:warm'));
+      final next = await session.adjacentEpisode(1);
+      expect(next?.media['sessionId'], 'cold');
+      expect(host.calls, contains('play:e2'));
+      await session.close();
+      await next?.close();
+    },
+  );
+
+  test('closing during speculative page loading cancels the request', () async {
+    final host = _Host()..delayedEpisodes = Completer<Json>();
+    final session = PlaybackSession(
+      host,
+      const EpisodeKey('src', 'm', 'p', 'e1'),
+      {
+        'id': 'm',
+        'title': 'Title',
+        'playlists': [
+          {
+            'id': 'p',
+            'episodes': [
+              {'id': 'e1', 'index': 1},
+            ],
+            'next': 'page-2',
+          },
+        ],
+      },
+      {'sessionId': 'current', 'url': 'local://current', 'playback': {}},
+      null,
+      'Title · 1',
+    );
+
+    final warming = session.warmNext();
+    await Future<void>.delayed(Duration.zero);
+    await session.close();
+    expect(host.cancelled, contains('r1'));
+    host.delayedEpisodes!.complete({
+      'items': [
+        {'id': 'e2', 'index': 2},
+      ],
+      'next': null,
+    });
+    await warming;
+    expect(host.calls.where((call) => call.startsWith('prepare:')), isEmpty);
+  });
+
+  test('manual non-adjacent navigation releases speculative media', () async {
+    final host = _Host();
+    final session = PlaybackSession(
+      host,
+      const EpisodeKey('src', 'm', 'p', 'e1'),
+      {
+        'id': 'm',
+        'title': 'Title',
+        'playlists': [
+          {
+            'id': 'p',
+            'episodes': [
+              {'id': 'e1', 'index': 1},
+              {'id': 'e2', 'index': 2},
+            ],
+          },
+        ],
+      },
+      {'sessionId': 'current', 'url': 'local://current', 'playback': {}},
+      null,
+      'Title · 1',
+    );
+
+    await session.warmNext();
+    expect(await session.adjacentEpisode(-1), isNull);
+    expect(host.calls, contains('release:warm'));
+    await session.close();
+  });
 }

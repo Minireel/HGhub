@@ -8,10 +8,12 @@ import 'package:media_kit/media_kit.dart' as kit;
 // ignore: implementation_imports
 import 'package:media_kit_video/src/utils/query_decoders.dart';
 
+import '../../skeleton.dart';
 import '../../preferences.dart';
 import '../../playback/session.dart';
 import 'plugin_center.dart';
 import 'catalog.dart';
+import 'catalog_showcase.dart';
 import 'live.dart';
 import 'search.dart';
 
@@ -307,7 +309,9 @@ class _WorkspaceState extends State<HppWorkspace> {
                     ),
                   )
                 : plugins == null
-                ? const Center(child: CircularProgressIndicator())
+                ? catalog || widget.search
+                      ? BrowseSkeleton(compact: false, banner: catalog)
+                      : const SingleChildScrollView(child: SkeletonRows())
                 : available.isEmpty
                 ? Center(
                     child: FilledButton(
@@ -324,6 +328,7 @@ class _WorkspaceState extends State<HppWorkspace> {
                   )
                 : SourceSearch(
                     key: widget.searchKey,
+                    active: widget.active,
                     hpp: widget.host,
                     plugins: checked,
                     play: widget.play,

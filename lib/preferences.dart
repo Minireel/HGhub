@@ -22,6 +22,15 @@ class Preferences extends ChangeNotifier {
   List<String> get homeIds =>
       (_data['home']?['ids'] as List?)?.cast<String>() ?? [];
   List<String>? get searchIds => (_data['searchIds'] as List?)?.cast<String>();
+  List<String> get searchHistory =>
+      (_data['searchHistory'] as List?)?.cast<String>() ?? const [];
+
+  void rememberSearch(String query) {
+    final recent = searchHistory;
+    if (recent.firstOrNull == query) return;
+    set('searchHistory', [query, ...recent.where((q) => q != query).take(19)]);
+  }
+
   bool muted = false;
   String? get theme => _data['theme'];
   int get seed => _data['seed'] ?? 0;

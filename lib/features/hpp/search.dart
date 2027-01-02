@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 
+import '../../skeleton.dart';
 import '../../overlays.dart';
 
 import 'package:flutter/foundation.dart';
@@ -7,12 +10,14 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 
+import 'catalog_showcase.dart';
 import 'media_results.dart';
 import 'subtitle_selector.dart';
 import '../../preferences.dart';
 import '../../playback/session.dart';
 import '../../playback/local_playback.dart';
 
+part 'search_options.dart';
 part 'source_switch.dart';
 
 class SourceSearch extends StatefulWidget {
@@ -22,7 +27,9 @@ class SourceSearch extends StatefulWidget {
     required this.plugins,
     required this.play,
     this.onBack,
+    this.active = true,
   });
+  final bool active;
   final Hpp hpp;
   final List<Plugin> plugins;
   final ValueChanged<PlaybackSession> play;
@@ -55,6 +62,7 @@ class SourceSearchState extends State<SourceSearch> {
   final scroll = ScrollController();
   final sources = <MediaResults>[];
   String query = '';
+  String? historyError;
   MediaResults? _expanded;
   double offset = 0;
   Hpp get hpp => widget.hpp;
@@ -64,6 +72,21 @@ class SourceSearchState extends State<SourceSearch> {
     return ids == null
         ? widget.plugins
         : widget.plugins.where((p) => ids.contains(p.id)).toList();
+  }
+
+  late _SearchExtras _extras;
+  _Filters _filters = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _initExtras();
+  }
+
+  void _initExtras() {
+    _filters = {};
+    _extras = _SearchExtras(hpp, selectedPlugins, () => setState(() {}));
+    if (widget.active) _extras.start();
   }
 
   Future<void> chooseSources() async {
@@ -139,13 +162,16 @@ class SourceSearchState extends State<SourceSearch> {
       ),
     );
     if (result != true || !mounted) return;
+    if (setEquals(draft, selectedPlugins.map((p) => p.id).toSet())) return;
     preferences.set('searchIds', draft.toList());
+    _extras.cancel();
+    _initExtras();
     submit(query);
   }
 
   void reset() {
     for (final s in sources) {
-      s.close(hpp);
+      s.close(_extras.host);
     }
     sources.clear();
     _expanded = null;
@@ -154,17 +180,27 @@ class SourceSearchState extends State<SourceSearch> {
   @override
   void didUpdateWidget(SourceSearch oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!listEquals(
-      oldWidget.plugins.map((p) => (p.id, p.data['revision'])).toList(),
-      widget.plugins.map((p) => (p.id, p.data['revision'])).toList(),
-    )) {
+    if (oldWidget.hpp != widget.hpp ||
+        !listEquals(
+          _extras.plugins.map((p) => (p.id, p.data['revision'])).toList(),
+          selectedPlugins.map((p) => (p.id, p.data['revision'])).toList(),
+        )) {
+      _extras.cancel();
       reset();
       query = '';
+      _initExtras();
+    } else if (widget.active != oldWidget.active) {
+      if (widget.active) {
+        _extras.start();
+      } else {
+        _extras.cancel();
+      }
     }
   }
 
   @override
   void dispose() {
+    _extras.cancel();
     reset();
     scroll.dispose();
     input.dispose();
@@ -172,6 +208,7 @@ class SourceSearchState extends State<SourceSearch> {
   }
 
   void submit(String text) {
+    _extras.stopSuggestions();
     setState(() {
       reset();
       query = text.trim();
@@ -184,12 +221,223 @@ class SourceSearchState extends State<SourceSearch> {
     for (final source in sources) {
       _load(source);
     }
+    if (sources.isNotEmpty) {
+      _updateHistory(() => preferences.rememberSearch(query));
+    }
+  }
+
+  void _updateHistory(VoidCallback save) {
+    try {
+      save();
+      historyError = null;
+    } on FileSystemException catch (e) {
+      historyError = '搜索历史保存失败 · ${e.osError?.message ?? e.message}';
+    }
+    setState(() {});
+  }
+
+  Future<void> _clearHistory() async {
+    final confirm = await showHGDialog<bool>(
+      context: context,
+      builder: (c) => HGDialog(
+        danger: true,
+        content: const Text('清空全部搜索历史？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('确认清空'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirm == true) {
+      _updateHistory(() => preferences.set('searchHistory', <String>[]));
+    }
+  }
+
+  void _pickTerm(String term) {
+    FocusScope.of(context).unfocus();
+    input.value = TextEditingValue(
+      text: term,
+      selection: TextSelection.collapsed(offset: term.length),
+    );
+    submit(term);
+  }
+
+  Future<void> _filter() async {
+    FocusScope.of(context).unfocus();
+    final current = _extras;
+    final next = await _chooseFilters(context, current.groups, _filters);
+    if (!mounted ||
+        current != _extras ||
+        next == null ||
+        (next.length == _filters.length &&
+            next.entries.every((e) => listEquals(e.value, _filters[e.key])))) {
+      return;
+    }
+    setState(() => _filters = next);
+    if (query.isNotEmpty) submit(query);
+  }
+
+  Widget _retry(String label, String error, VoidCallback retry) => Align(
+    alignment: Alignment.centerLeft,
+    child: TextButton.icon(
+      onPressed: () => setState(retry),
+      icon: const Icon(LucideIcons.rotateCw, size: 15),
+      label: Text(
+        '$label · $error · 重试',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+    ),
+  );
+
+  Widget _words(String title, List<String> words, IconData icon) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 6),
+        child: Row(
+          children: [
+            Icon(icon, size: 17, color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                title,
+                style: Theme.of(context).textTheme.titleMedium,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
+      Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        children: [
+          for (final word in words)
+            ActionChip(
+              label: Text(word, maxLines: 1, overflow: TextOverflow.ellipsis),
+              side: BorderSide.none,
+              backgroundColor: ink.withValues(alpha: .065),
+              onPressed: () => _pickTerm(word),
+            ),
+        ],
+      ),
+    ],
+  );
+
+  Widget _idle() {
+    final recent = preferences.searchHistory;
+    final prompt = widget.plugins.isEmpty
+        ? '暂无支持搜索的片源'
+        : selectedPlugins.isEmpty
+        ? '请选择搜索来源'
+        : null;
+    final hint = Text(
+      prompt ?? '输入片名搜索',
+      style: TextStyle(color: ink.withValues(alpha: .55)),
+    );
+    final trends = _extras.plugins.where(
+      (p) =>
+          _extras.trending[p.id]?.isNotEmpty == true ||
+          _extras.pending.containsKey('trending/${p.id}') ||
+          _extras.errors.containsKey('trending/${p.id}'),
+    );
+    final suggestions = _extras.suggestions;
+    final suggestError = _extras.errors['suggest'];
+    if (recent.isEmpty &&
+        suggestions.isEmpty &&
+        suggestError == null &&
+        trends.isEmpty) {
+      return Center(child: hint);
+    }
+    final inset = mobile ? 14.0 : 22.0;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(
+        inset,
+        0,
+        inset,
+        MediaQuery.paddingOf(context).bottom + 16,
+      ),
+      children: [
+        if (suggestions.isNotEmpty)
+          _words('搜索联想', suggestions, LucideIcons.search)
+        else if (suggestError != null)
+          _retry(
+            '搜索联想',
+            suggestError,
+            () => _extras.suggest(input.text.trim()),
+          ),
+        if (recent.isNotEmpty) ...[
+          Row(
+            children: [
+              Text('搜索历史', style: Theme.of(context).textTheme.titleMedium),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: _clearHistory,
+                icon: const Icon(LucideIcons.trash2, size: 15),
+                label: const Text('清空'),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final term in recent)
+                InputChip(
+                  key: ValueKey(term),
+                  label: Text(
+                    term,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  side: BorderSide.none,
+                  backgroundColor: ink.withValues(alpha: .065),
+                  onPressed: prompt == null ? () => _pickTerm(term) : null,
+                  deleteIcon: const Icon(LucideIcons.x, size: 15),
+                  deleteButtonTooltipMessage: '删除搜索记录「$term」',
+                  onDeleted: () => _updateHistory(
+                    () => preferences.set(
+                      'searchHistory',
+                      preferences.searchHistory
+                          .where((q) => q != term)
+                          .toList(),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+        if (prompt != null)
+          Padding(padding: const EdgeInsets.only(top: 16), child: hint),
+        for (final p in trends)
+          if (_extras.errors['trending/${p.id}'] case final error?)
+            _retry('${p.name} 热搜', error, () => _extras.loadTrends(p))
+          else if (_extras.trending[p.id] case final words?)
+            _words('${p.name} 热搜', words, LucideIcons.flame)
+          else
+            const SkeletonRows(cover: false, count: 2),
+      ],
+    );
   }
 
   void _load(MediaResults s, {int? advance}) {
     s.load(
       hpp,
-      (id) => hpp.search(s.plugin.id, query, id, cursor: s.cursor),
+      (id) => hpp.search(
+        s.plugin.id,
+        query,
+        id,
+        cursor: s.cursor,
+        filters: _filters,
+      ),
       () => setState(() {}),
       advance: advance,
     );
@@ -237,6 +485,144 @@ class SourceSearchState extends State<SourceSearch> {
       size: 17,
     ),
   );
+
+  Widget _mobileStatus(MediaResults s) {
+    if (s.request != null) {
+      return const Center(
+        child: SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    if (s.error != null) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              '搜索失败 · ${s.error}',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          TextButton(onPressed: () => _load(s), child: const Text('重试')),
+        ],
+      );
+    }
+    if (s.cursor != null) {
+      return Center(
+        child: TextButton(onPressed: () => _load(s), child: const Text('加载更多')),
+      );
+    }
+    return s.items.isEmpty
+        ? const Center(child: Text('没有搜索结果'))
+        : const SizedBox.shrink();
+  }
+
+  Widget _shelf(MediaResults s) {
+    final rows = s.items.values.take(20).toList();
+    return CatalogShelf(
+      key: ValueKey((query, s.plugin.id)),
+      compact: true,
+      title: s.plugin.name,
+      open: () => _toggle(s),
+      length: rows.length,
+      loading: s.initialLoading,
+      empty: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: _mobileStatus(s),
+      ),
+      builder: (_, i) => s.shelfPoster(
+        context,
+        rows[i],
+        () => selectMedia(context, hpp, s.plugin, rows[i], widget.play),
+      ),
+    );
+  }
+
+  Widget _mobileResults() {
+    final s = _expanded;
+    final bottom = MediaQuery.paddingOf(context).bottom + 12;
+    if (s == null) {
+      return ListView(
+        controller: scroll,
+        padding: EdgeInsets.only(bottom: bottom),
+        children: [for (final source in sources) _shelf(source)],
+      );
+    }
+    final initialLoading = s.initialLoading;
+    final rows = s.items.values.toList();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: LayoutBuilder(
+        builder: (_, box) {
+          final layout = posterGrid(
+            box.maxWidth,
+            preferences.columns,
+            compact: true,
+          );
+          return Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: layout.width,
+              child: CustomScrollView(
+                controller: scroll,
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: TextButton.icon(
+                            onPressed: () => _toggle(s),
+                            icon: const Icon(LucideIcons.chevronLeft, size: 18),
+                            label: Text(
+                              s.plugin.name,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                        if (rows.isNotEmpty)
+                          Text(
+                            '${rows.length}${s.cursor == null ? '' : '+'} 个结果',
+                          ),
+                      ],
+                    ),
+                  ),
+                  SliverGrid.builder(
+                    gridDelegate: layout.delegate,
+                    itemCount: initialLoading
+                        ? layout.delegate.crossAxisCount * 4
+                        : rows.length,
+                    itemBuilder: (_, i) => initialLoading
+                        ? const Skeleton(child: PosterSkeleton())
+                        : s.poster(
+                            context,
+                            rows[i],
+                            () => selectMedia(
+                              context,
+                              hpp,
+                              s.plugin,
+                              rows[i],
+                              widget.play,
+                            ),
+                            compact: true,
+                          ),
+                  ),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.only(top: 12, bottom: bottom),
+                      child: initialLoading ? null : _mobileStatus(s),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _section(MediaResults s, double width) {
     final grid = _expanded != null;
     final compact = width < 480;
@@ -252,6 +638,7 @@ class SourceSearchState extends State<SourceSearch> {
     final end = start + count;
     final total = s.items.length;
     final more = s.cursor != null;
+    final initialLoading = s.initialLoading;
     final rows = s.items.values.toList();
     final height =
         ((width - 2 * gutter - gap * (count - 1)) / count - 10) * 1.38 + 5;
@@ -313,7 +700,7 @@ class SourceSearchState extends State<SourceSearch> {
                     ),
                   ),
                 ),
-                if (loading)
+                if (loading && total > 0)
                   Padding(
                     padding: const EdgeInsets.only(left: 10),
                     child: SizedBox.square(
@@ -374,7 +761,24 @@ class SourceSearchState extends State<SourceSearch> {
                 style: TextStyle(color: ink.withValues(alpha: .55)),
               ),
             ),
-          if (grid && total > 0)
+          if (initialLoading && !grid)
+            Padding(
+              padding: inset,
+              child: SizedBox(
+                height: math.max(60, height + caption),
+                child: Skeleton(
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < count; i++) ...[
+                        if (i > 0) SizedBox(width: gap),
+                        const Expanded(child: PosterSkeleton()),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else if (grid && (total > 0 || initialLoading))
             GridView.builder(
               shrinkWrap: true,
               primary: false,
@@ -385,8 +789,10 @@ class SourceSearchState extends State<SourceSearch> {
                 crossAxisSpacing: gap,
                 childAspectRatio: .64,
               ),
-              itemCount: total,
-              itemBuilder: (_, i) => _poster(s, rows[i]),
+              itemCount: initialLoading ? count * 2 : total,
+              itemBuilder: (_, i) => initialLoading
+                  ? const Skeleton(child: PosterSkeleton())
+                  : _poster(s, rows[i]),
             )
           else if (total > 0)
             Row(
@@ -461,7 +867,11 @@ class SourceSearchState extends State<SourceSearch> {
                 onSubmitted: submit,
                 textInputAction: TextInputAction.search,
                 onChanged: (v) {
-                  if (v.trim() != query && query.isNotEmpty) submit('');
+                  if (v.trim() == query && query.isNotEmpty) return;
+                  if (query.isNotEmpty) submit('');
+                  if (_extras.single?.supports('search.suggest') == true) {
+                    setState(() => _extras.suggest(v.trim()));
+                  }
                 },
                 cursorColor: Theme.of(context).colorScheme.primary,
                 decoration: InputDecoration(
@@ -476,15 +886,33 @@ class SourceSearchState extends State<SourceSearch> {
                     borderRadius: BorderRadius.circular(11),
                     borderSide: BorderSide.none,
                   ),
-                  suffixIcon: IconButton(
-                    tooltip: '搜索影片',
-                    onPressed: selectedPlugins.isEmpty
-                        ? null
-                        : () {
-                            FocusScope.of(context).unfocus();
-                            submit(input.text);
-                          },
-                    icon: const Icon(LucideIcons.arrowRight, size: 19),
+                  suffixIcon: ValueListenableBuilder(
+                    valueListenable: input,
+                    builder: (_, value, search) => Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (value.text.isNotEmpty)
+                          IconButton(
+                            tooltip: '清除搜索内容',
+                            onPressed: () {
+                              input.clear();
+                              submit('');
+                            },
+                            icon: const Icon(LucideIcons.x, size: 17),
+                          ),
+                        search!,
+                      ],
+                    ),
+                    child: IconButton(
+                      tooltip: '搜索影片',
+                      onPressed: selectedPlugins.isEmpty
+                          ? null
+                          : () {
+                              FocusScope.of(context).unfocus();
+                              submit(input.text);
+                            },
+                      icon: const Icon(LucideIcons.arrowRight, size: 19),
+                    ),
                   ),
                 ),
               ),
@@ -498,18 +926,53 @@ class SourceSearchState extends State<SourceSearch> {
           ],
         ),
       ),
+      if (_extras.groups.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: mobile ? 14 : 22),
+          child: Row(
+            children: [
+              TextButton.icon(
+                onPressed: _filter,
+                icon: const Icon(LucideIcons.listFilter, size: 17),
+                label: const Text('筛选'),
+              ),
+              if (_filters.isNotEmpty) ...[
+                Expanded(
+                  child: Text(
+                    [
+                      for (final group in _extras.groups)
+                        for (final option in group['options'])
+                          if (_filters[group['id']]?.contains(option['id']) ==
+                              true)
+                            option['label'],
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                TextButton(
+                  onPressed: () {
+                    setState(() => _filters = {});
+                    if (query.isNotEmpty) submit(query);
+                  },
+                  child: const Text('重置'),
+                ),
+              ],
+            ],
+          ),
+        )
+      else if (_extras.errors['filters'] case final error?)
+        _retry('搜索筛选', error, _extras.loadFilters),
+      if (historyError != null)
+        Text(
+          historyError!,
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
       Expanded(
         child: sources.isEmpty
-            ? Center(
-                child: Text(
-                  widget.plugins.isEmpty
-                      ? '暂无支持搜索的片源'
-                      : selectedPlugins.isEmpty
-                      ? '请选择搜索来源'
-                      : '输入片名搜索',
-                  style: TextStyle(color: ink.withValues(alpha: .55)),
-                ),
-              )
+            ? _idle()
+            : mobile
+            ? _mobileResults()
             : LayoutBuilder(
                 builder: (_, bounds) => ListView(
                   controller: scroll,
@@ -947,17 +1410,20 @@ class _EpisodesState extends State<EpisodePicker> {
                       ),
                       const SizedBox(height: 14),
                     ],
-                    Text(
-                      description.isEmpty ? '暂无简介' : description,
-                      style: TextStyle(
-                        fontSize: description.isEmpty ? 13 : 15,
-                        height: 1.6,
-                        color: description.isEmpty
-                            ? fg.withValues(alpha: .54)
-                            : fg,
+                    if (busy && detail == null && description.isEmpty)
+                      const SkeletonRows(cover: false, count: 2)
+                    else
+                      Text(
+                        description.isEmpty ? '暂无简介' : description,
+                        style: TextStyle(
+                          fontSize: description.isEmpty ? 13 : 15,
+                          height: 1.6,
+                          color: description.isEmpty
+                              ? fg.withValues(alpha: .54)
+                              : fg,
+                        ),
                       ),
-                    ),
-                    if (busy) const LinearProgressIndicator(),
+                    if (busy && detail != null) const LinearProgressIndicator(),
                     if (error != null && detail == null)
                       TextButton(
                         onPressed: () => load(),
@@ -970,7 +1436,31 @@ class _EpisodesState extends State<EpisodePicker> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (busy) const LinearProgressIndicator(),
+                      if (busy && detail == null)
+                        LayoutBuilder(
+                          builder: (_, box) {
+                            final columns = math.max(
+                              1,
+                              (box.maxWidth / 78).floor(),
+                            );
+                            return Skeleton(
+                              child: Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (var i = 0; i < columns * 3; i++)
+                                    Bone(
+                                      width: (box.maxWidth + 8) / columns - 8,
+                                      height: 40,
+                                      radius: 20,
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        )
+                      else if (busy)
+                        const LinearProgressIndicator(),
                       if (error != null) ...[
                         Text(
                           error!,
@@ -1277,7 +1767,6 @@ class _CommentListState extends State<_CommentList> {
     if (reset) {
       cursor = null;
       cursors.clear();
-      rows.clear();
     }
     final currentCursor = cursor;
     if (currentCursor != null && cursors.contains(currentCursor)) return;
@@ -1295,6 +1784,7 @@ class _CommentListState extends State<_CommentList> {
         cursor: currentCursor,
       );
       if (!mounted) return;
+      if (reset) rows.clear();
       for (final row in (page['items'] as List).cast<Json>()) {
         rows[row['id']] = row;
       }
@@ -1513,10 +2003,7 @@ class _CommentListState extends State<_CommentList> {
                   ),
                 ),
               if (loading && rows.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Center(child: CircularProgressIndicator()),
-                )
+                const SkeletonRows(avatar: true, count: 4)
               else if (error != null && rows.isEmpty)
                 Center(
                   child: TextButton(

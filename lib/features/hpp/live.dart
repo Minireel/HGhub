@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../skeleton.dart';
 import '../../overlays.dart';
 import '../../playback/local_playback.dart';
 import '../../playback/session.dart';
@@ -203,6 +204,9 @@ class _ChannelsState extends State<_Channels> {
               itemCount: rows.length + 1,
               itemBuilder: (context, i) {
                 if (i == rows.length) {
+                  if (page.initialLoading) {
+                    return const SkeletonRows(avatar: true);
+                  }
                   if (page.request != null) {
                     return const LinearProgressIndicator();
                   }
@@ -622,7 +626,7 @@ class _ChannelDetailsState extends State<_ChannelDetails> {
         if (widget.plugin.supports('live.getProgrammes')) ...[
           Text('节目单', style: Theme.of(context).textTheme.titleMedium),
           if (request != null)
-            const LinearProgressIndicator()
+            const SkeletonRows(cover: false, count: 4)
           else if (error != null)
             TextButton(onPressed: load, child: Text('$error · 重试'))
           else if (rows?.isEmpty == true)

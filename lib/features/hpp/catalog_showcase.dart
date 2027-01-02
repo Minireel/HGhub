@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../skeleton.dart';
 import '../../overlays.dart';
 
 class CatalogHeader extends StatelessWidget {
@@ -103,10 +104,12 @@ class CatalogShowcase extends StatefulWidget {
     required this.compact,
     required this.header,
     required this.slides,
+    this.loading = false,
   });
   final bool compact;
   final Widget header;
   final List<CatalogSlide> slides;
+  final bool loading;
 
   @override
   State<CatalogShowcase> createState() => _CatalogShowcaseState();
@@ -394,9 +397,7 @@ class _CatalogShowcaseState extends State<CatalogShowcase>
       child: Column(
         children: [
           SizedBox(
-            height:
-                (width * pages.viewportFraction / (widget.compact ? 2.2 : 2.25))
-                    .clamp(110, widget.compact ? 236 : 360),
+            height: _bannerHeight(width, widget.compact),
             child: !multi
                 ? Center(
                     child: FractionallySizedBox(
@@ -513,9 +514,51 @@ class _CatalogShowcaseState extends State<CatalogShowcase>
         children: [
           widget.header,
           if (widget.slides.isNotEmpty)
-            LayoutBuilder(builder: (_, box) => carousel(box.maxWidth)),
+            LayoutBuilder(builder: (_, box) => carousel(box.maxWidth))
+          else if (widget.loading)
+            _BannerSkeleton(compact: widget.compact),
         ],
       ),
+    ],
+  );
+}
+
+double _bannerHeight(double width, bool compact) =>
+    (width * (compact ? .744 : .64) / (compact ? 2.2 : 2.25)).clamp(
+      110.0,
+      compact ? 236.0 : 360.0,
+    );
+
+class _BannerSkeleton extends StatelessWidget {
+  const _BannerSkeleton({required this.compact});
+  final bool compact;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (_, box) => Padding(
+      padding: EdgeInsets.fromLTRB(
+        compact ? 14 : 24,
+        0,
+        compact ? 14 : 24,
+        compact ? 36 : 43,
+      ),
+      child: Skeleton(
+        child: Bone(height: _bannerHeight(box.maxWidth, compact), radius: 18),
+      ),
+    ),
+  );
+}
+
+class BrowseSkeleton extends StatelessWidget {
+  const BrowseSkeleton({super.key, required this.compact, this.banner = true});
+  final bool compact, banner;
+  @override
+  Widget build(BuildContext context) => ListView(
+    primary: false,
+    physics: const NeverScrollableScrollPhysics(),
+    padding: EdgeInsets.zero,
+    children: [
+      if (banner) _BannerSkeleton(compact: compact),
+      for (var i = 0; i < 3; i++) CatalogShelf.placeholder(compact: compact),
     ],
   );
 }
@@ -526,15 +569,25 @@ class CatalogShelf extends StatefulWidget {
     required this.compact,
     required this.title,
     required this.length,
-    required this.open,
-    required this.builder,
+    required VoidCallback this.open,
+    required IndexedWidgetBuilder this.builder,
     this.empty,
+    this.loading = false,
   });
+  const CatalogShelf.placeholder({super.key, required this.compact})
+    : loading = true,
+      title = '',
+      length = 0,
+      open = null,
+      builder = null,
+      empty = null;
+
   final bool compact;
   final String title;
   final int length;
-  final VoidCallback open;
-  final IndexedWidgetBuilder builder;
+  final VoidCallback? open;
+  final bool loading;
+  final IndexedWidgetBuilder? builder;
   final Widget? empty;
 
   @override
@@ -594,35 +647,44 @@ class _CatalogShelfState extends State<CatalogShelf> {
               padding: EdgeInsets.fromLTRB(gutter, 0, gutter, compact ? 4 : 9),
               child: Row(
                 children: [
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(9),
-                      onTap: widget.open,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: compact ? 42 : 46,
-                        ),
-                        child: Row(
-                          children: [
-                            Flexible(
-                              fit: compact ? FlexFit.tight : FlexFit.loose,
-                              child: Text(
-                                widget.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: compact ? 19 : 21,
-                                  fontWeight: FontWeight.w700,
+                  if (widget.open == null)
+                    SizedBox(
+                      height: compact ? 42 : 46,
+                      child: const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Skeleton(child: Bone(width: 116, height: 18)),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(9),
+                        onTap: widget.open,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: compact ? 42 : 46,
+                          ),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                fit: compact ? FlexFit.tight : FlexFit.loose,
+                                child: Text(
+                                  widget.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: compact ? 19 : 21,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            ),
 
-                            const Icon(LucideIcons.chevronRight, size: 20),
-                          ],
+                              const Icon(LucideIcons.chevronRight, size: 20),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
                   if (!compact &&
                       widget.length * (width + gap) >
                           box.maxWidth - 2 * gutter + gap + .5)
@@ -640,33 +702,52 @@ class _CatalogShelfState extends State<CatalogShelf> {
                 ],
               ),
             ),
-            SizedBox(
-              height: widget.length == 0 ? math.min(height, 92) : height,
-              child: widget.length == 0
-                  ? widget.empty
-                  : Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: compact ? 0 : gutter,
-                      ),
-                      child: ScrollConfiguration(
-                        behavior: _drag(context),
-                        child: ListView.separated(
-                          key: PageStorageKey(widget.key ?? widget.title),
-                          controller: controller,
-                          scrollDirection: Axis.horizontal,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: compact ? gutter : 0,
-                          ),
-                          separatorBuilder: (_, _) => SizedBox(width: gap),
-                          itemCount: widget.length,
-                          itemBuilder: (context, i) => SizedBox(
-                            width: width,
-                            child: widget.builder(context, i),
+            if (widget.loading)
+              SizedBox(
+                height: height,
+                child: Skeleton(
+                  child: ListView.separated(
+                    primary: false,
+                    physics: const NeverScrollableScrollPhysics(),
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.symmetric(horizontal: gutter),
+                    itemCount: (box.maxWidth / (width + gap)).ceil(),
+                    separatorBuilder: (_, _) => SizedBox(width: gap),
+                    itemBuilder: (_, _) => SizedBox(
+                      width: width,
+                      child: const PosterSkeleton(subtitle: true),
+                    ),
+                  ),
+                ),
+              )
+            else
+              SizedBox(
+                height: widget.length == 0 ? math.min(height, 92) : height,
+                child: widget.length == 0
+                    ? widget.empty
+                    : Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compact ? 0 : gutter,
+                        ),
+                        child: ScrollConfiguration(
+                          behavior: _drag(context),
+                          child: ListView.separated(
+                            key: PageStorageKey(widget.key ?? widget.title),
+                            controller: controller,
+                            scrollDirection: Axis.horizontal,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compact ? gutter : 0,
+                            ),
+                            separatorBuilder: (_, _) => SizedBox(width: gap),
+                            itemCount: widget.length,
+                            itemBuilder: (context, i) => SizedBox(
+                              width: width,
+                              child: widget.builder!(context, i),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-            ),
+              ),
           ],
         ),
       );

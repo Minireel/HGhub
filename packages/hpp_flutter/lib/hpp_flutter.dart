@@ -227,13 +227,29 @@ class Hpp {
     'cursor': ?cursor,
   }, request);
 
+  Future<List<String>> searchSuggestions(
+    String id,
+    String query,
+    String request,
+  ) async =>
+      (await _call(id, 'search.suggest', {'query': query}, request) as List)
+          .cast<String>();
+
+  Future<List<String>> searchTrending(String id, String request) async =>
+      (await _call(id, 'search.trending', {}, request) as List).cast<String>();
+
+  Future<List<Json>> searchFilters(String id, String request) async =>
+      (await _call(id, 'search.getFilters', {}, request) as List).cast<Json>();
+
   Future<Json> search(
     String id,
     String query,
     String request, {
     String? cursor,
+    Map<String, List<String>> filters = const {},
   }) async => await _call(id, 'search.search', {
     'query': query,
+    if (filters.isNotEmpty) 'filters': filters,
     'limit': 24,
     'cursor': ?cursor,
   }, request);

@@ -27,6 +27,8 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const MAX_RESOURCE: usize = 8 * 1024 * 1024;
+const MAX_MEDIA_SESSIONS: usize = 64;
+const MAX_IMAGE_SESSIONS: usize = 128;
 /// 流式媒体上游超过这么久没有任何新字节，视为失效连接：结束响应交给播放器重试，
 /// 而不是无限等待一个再也不会有数据的响应体。
 const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -105,6 +107,7 @@ impl Drop for ColdForegroundGuard {
 }
 struct Session {
     version: u64,
+    image_batch: bool,
     refresh_input: Option<refresh::Input>,
     prepared: Mutex<Option<PreparedMedia>>,
     playback: AtomicBool,
@@ -385,6 +388,7 @@ impl PluginManager {
         )]);
         let session = Arc::new(Session {
             version: 0,
+            image_batch: true,
             refresh_input: None,
             prepared: Mutex::new(None),
             playback: AtomicBool::new(false),
@@ -414,7 +418,7 @@ impl PluginManager {
             urls.push(format!("{base}/hpp/{id}/{index}"));
         }
         let mut all = self.sessions.sessions.lock().unwrap();
-        if all.len() >= 64 {
+        if all.values().filter(|session| session.image_batch).count() >= MAX_IMAGE_SESSIONS {
             return Err(PluginError::new("RATE_LIMITED", "媒体会话数量超限"));
         }
         all.insert(id.clone(), session);
@@ -715,6 +719,7 @@ impl PluginManager {
         }
         let session = Arc::new(Session {
             version: replacement.as_ref().map_or(0, |(_, old)| old.version + 1),
+            image_batch: false,
             refresh_input: Some(refresh_input),
             prepared: Mutex::new(None),
             playback: AtomicBool::new(params["reason"] != "preload"),
@@ -770,7 +775,9 @@ impl PluginManager {
         playback["subtitles"] = json!(subtitles);
         playback.as_object_mut().unwrap().remove("streams");
         let mut all = self.sessions.sessions.lock().unwrap();
-        if replacement.is_none() && all.len() >= 64 {
+        if replacement.is_none()
+            && all.values().filter(|session| !session.image_batch).count() >= MAX_MEDIA_SESSIONS
+        {
             return Err(PluginError::new(
                 "RATE_LIMITED",
                 "媒体会话数量超限，请关闭闲置播放",

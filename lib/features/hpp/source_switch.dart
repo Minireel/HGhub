@@ -32,7 +32,8 @@ double sourceScore(Json reference, Json item) {
 }
 
 (int, Json)? matchEpisode(Json? previous, List<Json> lists) {
-  if (previous?['episodeNumber'] == null || lists.any((l) => l['next'] != null)) {
+  if (previous?['episodeNumber'] == null ||
+      lists.any((l) => l['next'] != null)) {
     return null;
   }
   final matches = [
@@ -168,13 +169,15 @@ class _SourceSwitcherState extends State<_SourceSwitcher> {
             ),
           ],
         ),
-        if (loading) const LinearProgressIndicator(),
+        if (loading && rows.isNotEmpty) const LinearProgressIndicator(),
         Flexible(
           child: ListView(
             shrinkWrap: true,
             padding: EdgeInsets.zero,
             children: [
               if (error != null) Text(error!),
+              if (loading && rows.isEmpty)
+                const SkeletonRows(cover: false, count: 4),
               for (final (plugin, item, known, _) in rows)
                 ListTile(
                   contentPadding: EdgeInsets.zero,

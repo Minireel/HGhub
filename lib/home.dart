@@ -418,7 +418,9 @@ class _HomeFeedState extends State<HomeFeed> {
       child: CircularProgressIndicator(color: white, strokeWidth: 2),
     );
     if (available == null) {
-      return failure == null ? loading : notice(failure!, '重试', load);
+      return failure == null
+          ? const HomeSkeleton()
+          : notice(failure!, '重试', load);
     }
     if (available!.isEmpty) return notice('还没有可播放的片源', '添加片源', widget.manage);
     if (channels.isEmpty) {
@@ -445,7 +447,7 @@ class _HomeFeedState extends State<HomeFeed> {
 
     if (queue.isEmpty) {
       return busy
-          ? loading
+          ? const HomeSkeleton()
           : notice(error ?? '暂无推荐', '重新加载', error == null ? load : retry);
     }
     return CallbackShortcuts(

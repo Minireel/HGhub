@@ -1,9 +1,8 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../skeleton.dart';
 import '../../browse_scroll.dart';
 import '../../playback/session.dart';
 import '../../preferences.dart';
@@ -588,21 +587,6 @@ class CatalogState extends State<Catalog> {
     return [...wide.values, ...portraits.values].take(5).toList();
   }
 
-  String? caption(Json item) {
-    final total = item['totalEpisodes'], aired = item['episodeCount'];
-    if (aired is num && aired > 0 && item['status'] == 'ongoing') {
-      return '更新至${aired.toInt()}集';
-    }
-    if (total is num && total > 1) return '全${total.toInt()}集';
-    if (aired is num && aired > 1) {
-      return item['status'] == 'finished'
-          ? '全${aired.toInt()}集'
-          : '更新至${aired.toInt()}集';
-    }
-    if (item['year'] case final num year) return '${year.toInt()}';
-    return item['badge'] ?? (item['tags'] as List?)?.firstOrNull;
-  }
-
   Widget section(Json group) {
     final String key = group['id'];
     final result = preview(key);
@@ -613,38 +597,23 @@ class CatalogState extends State<Catalog> {
       title: group['label'],
       open: () => open(group, group),
       length: rows.length,
+      loading: result.initialLoading,
       empty: status(result, key),
       builder: (_, i) {
         final item = rows[i];
-        final url = result.covers[item['id']] ?? result.backdrops[item['id']];
-        final placeholder = ColoredBox(
-          color: ink.withValues(alpha: .07),
-          child: Icon(
-            LucideIcons.film,
-            size: 26,
-            color: ink.withValues(alpha: .34),
-          ),
-        );
-        return CatalogPoster(
-          title: item['title'],
-          caption: caption(item),
-          image: url == null
-              ? placeholder
-              : Image.network(
-                  url,
-                  cacheWidth: 400,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => placeholder,
-                ),
-          open: () => selectMedia(context, host, plugin, item, widget.play),
+        return result.shelfPoster(
+          context,
+          item,
+          () => selectMedia(context, host, plugin, item, widget.play),
         );
       },
     );
   }
 
-  Widget fullGrid(int count, double height) {
+  Widget fullGrid(SliverGridDelegateWithFixedCrossAxisCount delegate) {
     final r = current;
     final rows = r.items.values.toList();
+    final loading = r.initialLoading;
     return CustomScrollView(
       key: ValueKey((identity, category!['id'])),
       controller: grid,
@@ -654,14 +623,11 @@ class CatalogState extends State<Catalog> {
         else
           SliverList.list(children: controls()),
         SliverGrid.builder(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: count,
-            mainAxisExtent: height,
-            crossAxisSpacing: widget.compact ? 8 : 16,
-            mainAxisSpacing: widget.compact ? 12 : 18,
-          ),
-          itemCount: rows.length,
-          itemBuilder: (_, i) => poster(r, rows[i]),
+          gridDelegate: delegate,
+          itemCount: loading ? delegate.crossAxisCount * 4 : rows.length,
+          itemBuilder: (_, i) => loading
+              ? const Skeleton(child: PosterSkeleton())
+              : poster(r, rows[i]),
         ),
         SliverToBoxAdapter(
           child: Padding(
@@ -671,7 +637,7 @@ class CatalogState extends State<Catalog> {
                   22 +
                   (widget.compact ? MediaQuery.paddingOf(context).bottom : 0.0),
             ),
-            child: status(r, category!['id']),
+            child: loading ? null : status(r, category!['id']),
           ),
         ),
       ],
@@ -706,6 +672,11 @@ class CatalogState extends State<Catalog> {
           header: heading,
           compact: widget.compact,
           slides: slides,
+          loading:
+              previews.isEmpty ||
+              categories!
+                  .take(3)
+                  .any((group) => previews[group['id']]?.request != null),
         ),
       ),
       SliverList.builder(
@@ -766,22 +737,16 @@ class CatalogState extends State<Catalog> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, box) {
-              final compact = widget.compact;
-              final gap = compact ? 8.0 : 16.0;
-              final count = preferences.columns > 0
-                  ? preferences.columns
-                  : compact
-                  ? (box.maxWidth / 115).floor().clamp(3, 12)
-                  : ((box.maxWidth + gap) / 164).round().clamp(3, 12);
-              final width = math.min(220.0, (box.maxWidth + gap) / count - gap);
+              final layout = posterGrid(
+                box.maxWidth,
+                preferences.columns,
+                compact: widget.compact,
+              );
               return Align(
                 alignment: Alignment.topLeft,
                 child: SizedBox(
-                  width: (width + gap) * count - gap,
-                  child: fullGrid(
-                    count,
-                    compact ? width * 1.4 + 30 : (width - 10) * 1.4 + 48,
-                  ),
+                  width: layout.width,
+                  child: fullGrid(layout.delegate),
                 ),
               );
             },
@@ -808,7 +773,7 @@ class CatalogState extends State<Catalog> {
                       }),
                     )
                   : categories == null
-                  ? const CircularProgressIndicator()
+                  ? BrowseSkeleton(compact: widget.compact)
                   : const Text('该来源暂无分类'),
             ),
           ),

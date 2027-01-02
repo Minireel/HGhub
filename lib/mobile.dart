@@ -176,6 +176,66 @@ class _MobilePreviewState extends State<MobilePreview> {
         tab != 2 &&
         !(home && (clean || homeFull));
     final keepBehindSearch = searching && (tab == 1 || tab == 3);
+    final browse = TweenAnimationBuilder<double>(
+      tween: Tween(end: tab == 0 ? 0 : 1),
+      duration: hgMotion(context, 300),
+      curve: Curves.easeInOutCubic,
+      builder: (context, morph, page) {
+        final scroll = BrowseScroll(
+          enabled: showDock && !home,
+          page: (tab, catalogPlugin?.id),
+          dock: (top) => !showDock
+              ? const SizedBox.shrink()
+              : SafeArea(
+                  top: false,
+                  child: _MobileDock(
+                    tab: tab,
+                    morph: morph,
+                    select: go,
+                    search: openSearch,
+                    toTop: top,
+                  ),
+                ),
+          child: page!,
+        );
+        if (Theme.of(context).platform != TargetPlatform.android) return scroll;
+        return LiquidGlassScope(
+          enabled: showDock,
+          quality: LiquidGlassQuality.standard,
+          child: LiquidGlassHost(enabled: showDock && morph > 0, child: scroll),
+        );
+      },
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: home && showDock ? safe.bottom + 48 : keyboard,
+        ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (!searching || keepBehindSearch)
+              Offstage(
+                offstage: searching,
+                child: TickerMode(
+                  enabled: !searching,
+                  child: KeyedSubtree(
+                    key: PageStorageKey(tab),
+                    child: connected ? livePage(home) : previewPage(home),
+                  ),
+                ),
+              ),
+            if (searching)
+              connected
+                  ? livePage(false, showSearch: true)
+                  : SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: searchPreview(),
+                      ),
+                    ),
+          ],
+        ),
+      ),
+    );
     return PopScope(
       canPop:
           history.isEmpty && !searching && !homeFull && !findPlugin && tab == 0,
@@ -192,56 +252,7 @@ class _MobilePreviewState extends State<MobilePreview> {
                   ? Brightness.light
                   : Brightness.dark,
             ),
-        child: Material(
-          color: home ? Colors.black : bg,
-          child: BrowseScroll(
-            enabled: showDock && !home,
-            page: (tab, catalogPlugin?.id),
-            dock: (top) => !showDock
-                ? const SizedBox.shrink()
-                : SafeArea(
-                    top: false,
-                    child: _MobileDock(
-                      tab: tab,
-                      select: go,
-                      search: openSearch,
-                      toTop: top,
-                    ),
-                  ),
-            child: Padding(
-              padding: EdgeInsets.only(
-                bottom: home && showDock ? safe.bottom + 48 : keyboard,
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (!searching || keepBehindSearch)
-                    Offstage(
-                      offstage: searching,
-                      child: TickerMode(
-                        enabled: !searching,
-                        child: KeyedSubtree(
-                          key: PageStorageKey(tab),
-                          child: connected ? livePage(home) : previewPage(home),
-                        ),
-                      ),
-                    ),
-                  if (searching)
-                    connected
-                        ? livePage(false, showSearch: true)
-                        : SafeArea(
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              child: searchPreview(),
-                            ),
-                          ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        child: Material(color: home ? Colors.black : bg, child: browse),
       ),
     );
   }
@@ -275,7 +286,18 @@ class _MobilePreviewState extends State<MobilePreview> {
     if (ready == null) {
       return Center(
         child: hostError == null
-            ? CircularProgressIndicator(color: home ? white : fg)
+            ? home
+                  ? const HomeSkeleton()
+                  : SafeArea(
+                      child: showSearch || tab == 1
+                          ? BrowseSkeleton(compact: true, banner: !showSearch)
+                          : const Padding(
+                              padding: EdgeInsets.all(14),
+                              child: SingleChildScrollView(
+                                child: SkeletonRows(),
+                              ),
+                            ),
+                    )
             : Padding(
                 padding: const EdgeInsets.all(24),
                 child: Column(

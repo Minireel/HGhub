@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../skeleton.dart';
 import '../../overlays.dart';
 import '../../playback/session.dart';
 import 'media_results.dart';
@@ -254,7 +255,9 @@ class _CloudSourceState extends State<_CloudSource> {
       );
     }
     final result = page;
-    if (result == null) return const Center(child: CircularProgressIndicator());
+    if (result == null) {
+      return const SingleChildScrollView(child: SkeletonRows());
+    }
     final options = kinds;
     final following = kind == 'following';
     final rows = result.items.values
@@ -339,6 +342,9 @@ class _CloudSourceState extends State<_CloudSource> {
                 );
               }
               if (i > rows.length) {
+                if (result.initialLoading) {
+                  return SkeletonRows(avatar: following);
+                }
                 if (result.request != null) {
                   return const LinearProgressIndicator();
                 }
