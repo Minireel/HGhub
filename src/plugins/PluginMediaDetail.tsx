@@ -101,8 +101,8 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       const args = params.args as { playlistId?: string; episodeId: string };
       const saved = await pluginCommand<LocalProgress | null>('library.progress.get', { pluginId: plugin.meta.id, mediaId, playlistId: args.playlistId, episodeId: args.episodeId });
       if (!viewActive.current || !playing.current || document.hidden || signal.aborted) return false;
-      const result = await pluginCommand<{ bytes: number }>('media.preload', { sessionId: media.sessionId, positionSec: saved?.positionSec || 0 });
-      return result.bytes > 0;
+      const result = await pluginCommand<{ bytes: number; ttlMs?: number }>('media.preload', { sessionId: media.sessionId, positionSec: saved?.positionSec || 0 });
+      return result.bytes > 0 ? { warmed: true, ttlMs: result.ttlMs } : false;
     },
     stopWarm: sessionId => { void pluginCommand('media.preload.cancel', { sessionId }).catch(() => {}); },
     activate: sessionId => pluginCommand('media.activity', { sessionId, playing: true }),
@@ -348,10 +348,15 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
   const resume = entry?.lastProgress;
   const cover = detail?.cover || entryItem?.cover;
   const poster = useAssetUrls(plugin.meta.id, cover ? [cover] : [])[0];
-  const { previous: previousEpisode, next: nextEpisode } = adjacentEpisodes(currentList?.episodes, episode?.id);
+  const canListEpisodes = plugin.methods.includes('media.listEpisodes');
+  const { previous: previousEpisode, next: nextEpisode, canLoadNextPage } = adjacentEpisodes(
+    currentList?.episodes,
+    episode?.id,
+    { hasNextPage: Boolean(currentList?.next && canListEpisodes) },
+  );
   const prepareNext = () => {
     if (!active || document.hidden || !fullPlayback || detailOpen || busy || !playing.current || !currentList || !session.current || current.current?.playlistId !== currentList.id || current.current?.ep.id !== episode?.id || bufferAhead.current < Math.min(12, durationRef.current > 0 ? Math.max(2,durationRef.current-position.current-.2) : 12)) return;
-    if (!nextEpisode && currentList.next && plugin.methods.includes('media.listEpisodes')) {
+    if (canLoadNextPage && currentList.next) {
       const cursor = currentList.next, listId = currentList.id;
       if (pagePending.current === JSON.stringify([listId, cursor])) return;
       pagePending.current = JSON.stringify([listId, cursor]);
@@ -376,7 +381,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     advancing.current = true;
     try {
       let target = direction > 0 ? nextEpisode : previousEpisode;
-      if (!target && direction > 0 && currentList.next && plugin.methods.includes('media.listEpisodes')) {
+      if (!target && direction > 0 && canLoadNextPage && currentList.next) {
         setBusy(true);
         const result = await metadataRequest.read<Page<Episode>>(plugin, 'media.listEpisodes', { mediaId, playlistId: currentList.id, cursor: currentList.next, limit: 100 });
         const added = result.items.filter(e => !currentList.episodes.some(old => old.id === e.id));
@@ -447,7 +452,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       social={detail&&active?<MediaInteractions compact plugin={plugin} detail={detail}/>:undefined}
       onBack={fullPlayback ? leavePlayback : onBack} favorite={!!entry?.favorite} onFavorite={detail||entryItem?()=>void host.put(plugin.meta.id,(detail||entryItem)!,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))):undefined}
       onPreviousEpisode={!busy&&previousEpisode&&!previousEpisode.locked?()=>void advanceEpisode(-1):undefined}
-      onNextEpisode={!busy&&((nextEpisode&&!nextEpisode.locked)||(!!episode&&!nextEpisode&&currentList?.next&&plugin.methods.includes('media.listEpisodes')))?()=>void advanceEpisode(1):undefined}
+      onNextEpisode={!busy&&((nextEpisode&&!nextEpisode.locked)||canLoadNextPage)?()=>void advanceEpisode(1):undefined}
       panels={{detail:detailPanel,episodes:episodesPanel,playback:playbackPanel,comments:plugin.methods.includes("comments.list")?<CommentsPanel embedded plugin={plugin} mediaId={mediaId} episodeId={current.current?.ep.id}/>:undefined}}
       onPosition={(t, duration) => {
         if (transitioning.current || media?.sessionId !== session.current?.sessionId || media?.version !== session.current?.version) return;
