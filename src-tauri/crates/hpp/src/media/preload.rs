@@ -5,6 +5,7 @@ use std::time::Instant;
 
 const BUDGET: usize = 16 * 1024 * 1024;
 const PREFIX: usize = 2 * 1024 * 1024;
+const CACHE_TTL: Duration = Duration::from_secs(120);
 
 #[derive(Clone)]
 struct Entry {
@@ -34,7 +35,7 @@ impl Cache {
         entries.iter().any(|e| {
             e.resource == resource
                 && e.request_range.is_none()
-                && e.at.elapsed() < Duration::from_secs(120)
+                && e.at.elapsed() < CACHE_TTL
                 && e.policy == policy
         })
     }
@@ -97,7 +98,7 @@ pub(super) async fn cached(
     );
     let entries = {
         let mut entries = session.cache.entries.lock().unwrap();
-        entries.retain(|e| e.at.elapsed() < Duration::from_secs(120) && e.policy == policy);
+        entries.retain(|e| e.at.elapsed() < CACHE_TTL && e.policy == policy);
         entries.clone()
     };
     drop(_pending);
@@ -193,10 +194,10 @@ impl PluginManager {
             .ok_or_else(|| PluginError::new("NOT_FOUND", "媒体会话已释放"))?;
         // One low-priority operation globally; never queue a stale episode.
         let Ok(_gate) = self.sessions.preload_gate.try_lock() else {
-            return Ok(json!({"bytes":0}));
+            return Ok(json!({"bytes":0,"ttlMs":0}));
         };
         if session.playback.load(Ordering::Acquire) {
-            return Ok(json!({"bytes":0}));
+            return Ok(json!({"bytes":0,"ttlMs":0}));
         }
         for (owner, (_, revision)) in &session.providers {
             if self.revision(owner).await? != *revision {
@@ -212,10 +213,10 @@ impl PluginManager {
             // arriving warmup cannot slip past a queued or streaming play request.
             let _sessions = self.sessions.sessions.lock().unwrap();
             if self.sessions.foreground.load(Ordering::Acquire) > 0 {
-                return Ok(json!({"bytes":0}));
+                return Ok(json!({"bytes":0,"ttlMs":0}));
             }
             let Ok(permit) = MEDIA_TRANSFERS.clone().try_acquire_owned() else {
-                return Ok(json!({"bytes":0}));
+                return Ok(json!({"bytes":0,"ttlMs":0}));
             };
             session.cache.cancel();
             *session.cache.cancel.lock().unwrap() = Some(cancel.clone());
@@ -269,15 +270,28 @@ impl PluginManager {
         };
         cancel.cancel();
         result?;
-        let bytes: usize = session
-            .cache
-            .entries
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|e| e.data.len())
-            .sum();
-        Ok(json!({"bytes":bytes}))
+        let generation = crate::proxy::generation();
+        let checked_at = Instant::now();
+        let (bytes, ttl_ms) = {
+            let mut entries = session.cache.entries.lock().unwrap();
+            entries.retain(|e| {
+                checked_at.saturating_duration_since(e.at) < CACHE_TTL && e.policy.0 == generation
+            });
+            let bytes: usize = entries.iter().map(|e| e.data.len()).sum();
+            let ttl_ms = entries
+                .iter()
+                .map(|e| {
+                    let remaining =
+                        CACHE_TTL.saturating_sub(checked_at.saturating_duration_since(e.at));
+                    // Round up so any live entry (< CACHE_TTL) reports >= 1ms and
+                    // scheduling at `now + ttlMs` never fires before host eviction.
+                    ((remaining.as_nanos() + 999_999) / 1_000_000) as u64
+                })
+                .min()
+                .unwrap_or(0);
+            (bytes, ttl_ms)
+        };
+        Ok(json!({"bytes":bytes,"ttlMs":ttl_ms}))
     }
 
     async fn warm_resource(
@@ -311,7 +325,7 @@ impl PluginManager {
         }
         let used = {
             let mut entries = session.cache.entries.lock().unwrap();
-            entries.retain(|e| e.at.elapsed() < Duration::from_secs(120) && e.policy == policy);
+            entries.retain(|e| e.at.elapsed() < CACHE_TTL && e.policy == policy);
             if let Some(entry) = entries
                 .iter()
                 .find(|e| e.resource == index && e.request_range == range)

@@ -153,12 +153,23 @@ resolvePlayback({{mediaId}}){{return {{streams:[{{url:'{base}/'+(mediaId==='hls'
         );
         let warmed = manager.preload_media(&media.session_id, 0.0).await.unwrap();
         assert!(warmed["bytes"].as_u64().unwrap() > 0);
+        let first_ttl = warmed["ttlMs"].as_u64().unwrap();
+        assert!(
+            first_ttl > 0 && first_ttl <= 120_000,
+            "preload must report remaining byte-cache ttlMs within 120s, got {first_ttl}"
+        );
         let count = seen.lock().unwrap().len();
-        manager.preload_media(&media.session_id, 0.0).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        let repeated = manager.preload_media(&media.session_id, 0.0).await.unwrap();
         assert_eq!(
             seen.lock().unwrap().len(),
             count,
             "warmup retry reuses completed resources"
+        );
+        let second_ttl = repeated["ttlMs"].as_u64().unwrap();
+        assert!(
+            second_ttl > 0 && second_ttl < first_ttl,
+            "cache hit without renewal must report shorter remaining ttlMs ({second_ttl} vs {first_ttl})"
         );
         if kind == "movie" {
             let response = client

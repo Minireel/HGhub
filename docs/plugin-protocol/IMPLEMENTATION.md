@@ -131,12 +131,12 @@ API 响应缓存当前只接纳显式 `credentials:"omit"` 且无 Authorization/
 
 ### 连播与首播优化（2026-11-16）
 
-- 预备会话最多保留 90 秒且不超过来源有效期；临近结尾可更新过期结果。插件修订、线路/解析选择、账号变化、离开与进入后台会取消或失效。预取不弹出认证或选择界面，正式播放时沿用正常错误处理。
-- 媒体预取单次最多 15 秒；被当前播放打断后最多尝试 3 次、间隔至少 10 秒，已完成资源复用。缓存不跨会话共享；代理/安全策略变化后不命中旧缓存，释放会话取消传输。
+- 预备会话最多保留 10 分钟且不超过来源声明的 `playback.expiresAt`；会话过期后会释放旧会话并在冷却（30 秒）后自动重新准备，不必等到临近结尾。准备失败按协议 02 错误模型分类：仅对可自动重试的瞬态错误退避重试（常规最多 3 次、间隔 10 秒，临近结尾再给 1 次机会），对显式 `retryable: false` 及需用户操作或不可重试错误码（`AUTH_REQUIRED`、`AUTH_EXPIRED`、`AUTH_INVALID`、`CONTENT_LOCKED`、`INTERACTION_REQUIRED`、`NOT_FOUND`、`UPSTREAM_CHANGED`、`INVALID_ARGUMENT`、`STORAGE_FULL`、`UNSUPPORTED`）立即停止自动重试直到状态重置，`RATE_LIMITED` 严格遵守 `retryAfterSec` 冷却（未提供时默认退避 60 秒）；临近结尾同样遵守上述限制。插件修订、线路/解析选择、账号变化、离开与进入后台会取消或失效。预取不弹出认证或选择界面，正式播放时沿用正常错误处理。
+- 宿主媒体字节缓存寿命固定为 120 秒（独立于 10 分钟预备会话有效期）：`media.preload` 单次最多 15 秒，命中 120 秒内旧缓存时直接复用已完成字节且不续期，并返回当前会话有效缓存的最短剩余寿命 `ttlMs`；前端据此在临近结尾且旧缓存到期后再触发重新预热，不因命中未续期缓存而错误延长有效期。预热被当前播放打断或失败后最多尝试 3 次、间隔至少 10 秒。缓存不跨会话共享；代理/安全策略变化后不命中旧缓存，释放会话取消传输。
 - MP4 来源忽略 Range、需要整资源变换时跳过字节预取。只有强 ETag 或 Last-Modified 及完整 Content-Range 校验通过才拼接缓存前缀与上游后缀，否则正常重新请求。HLS 动态媒体清单不作为静态缓存，BYTERANGE 分片不预取；不承诺所有自适应码率都命中。
 - 切集等新会话准备好再释放旧会话；本地进度读取与准备并行，保持视频元素，HLS 设置续播 startPosition、显式 Worker 资源及 30 秒 backBufferLength。预取不创建第二个播放器。
 - `media.preload` / `media.preload.cancel` 为宿主内部 IPC，未增加插件 API；协议原有 `reason:preload` 不需扩展。诊断仅保留最多 200 条会话 ID、阶段与耗时，不记录取流 URL、Cookie 或令牌。
-- 自动化证据：`scripts/test-next-episode.mjs` 检查任务复用、过期及准备/接管/预取取消；`tests/playback_performance.rs` 用本地真实 HTTP 服务检查连接复用、MP4/HLS 缓存命中、重复预取复用、版本变化/忽略 Range 回退和取消。用户已反馈 Windows/Android 播放和连播顺畅；没有真实站点前后首帧耗时对比，不代表全平台完整验收。
+- 自动化证据：`tests/next-episode.test.ts` 与 `scripts/test-next-episode.mjs` 检查分集邻接/翻页边界、10 分钟会话 TTL、来源 `expiresAt`、协议 02 错误重试与 `RATE_LIMITED` 冷却、120 秒字节缓存未续期命中重预热及任务复用/接管/取消；`tests/playback_performance.rs` 用本地真实 HTTP 服务检查连接复用、MP4/HLS 缓存命中与 `ttlMs` 递减、重复预取复用、版本变化/忽略 Range 回退和取消。用户已反馈 Windows/Android 播放和连播顺畅；没有真实站点前后首帧耗时对比，不代表全平台完整验收。
 - 加载态按当前会话管理，准备新会话时不显示旧会话的暂停状态；忽略旧播放请求与 AbortError 的迟到失败，实际自动播放权限拒绝仍提供播放按钮。`scripts/test-playback-state.mjs` 覆盖播放请求竞争、显式暂停、暂停时跳转及组件销毁。
 
 分发请求使用独立、匿名的宿主下载环境；远程列表重定向后按最终 URL 解析相对路径，
