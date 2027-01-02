@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hghub/features/hpp/subtitle_selector.dart';
+import 'package:hghub/playback/local_playback.dart';
 import 'package:hghub/playback/session.dart';
 import 'package:hpp_flutter/hpp_flutter.dart';
 import 'package:media_kit/media_kit.dart';
@@ -357,4 +360,273 @@ void main() {
       await session.close();
     },
   );
+
+  group('subtitle identity restore and bounds safety', () {
+    test(
+      'restores selected subtitle by identity when track order changes',
+      () {
+        final selection = SubtitleSelection();
+        final streamA = <Json>[
+          {
+            'url': 'https://a.example/en.vtt',
+            'format': 'vtt',
+            'language': 'en',
+            'label': 'English',
+          },
+          {
+            'url': 'https://a.example/zh.vtt',
+            'format': 'VTT',
+            'language': 'zh-Hans',
+            'label': '简体中文',
+          },
+        ];
+        final streamB = <Json>[
+          {
+            'url': 'https://b.example/zh.srt',
+            'format': 'srt',
+            'language': 'zh-hans',
+            'label': '简体中文',
+          },
+          {
+            'url': 'https://b.example/zh.vtt',
+            'format': 'vtt',
+            'language': 'zh-hans',
+            'label': '简体中文',
+          },
+          {
+            'url': 'https://b.example/en.vtt',
+            'format': 'vtt',
+            'language': 'en',
+            'label': 'English',
+          },
+        ];
+
+        expect(selection.resolveForSession(streamA), -1);
+        expect(selection.select(1, streamA), 1);
+        expect(selection.selectedFor(streamA), 1);
+
+        // Even before resolveForSession runs on the new stream, identity lookup
+        // avoids pointing at the wrong track or throwing out of bounds.
+        expect(selection.selectedFor(streamB), 1);
+        expect(selection.resolveForSession(streamB), 1);
+        expect(selection.index, 1);
+        expect(
+          selection.identity,
+          const SubtitleTrackIdentity(
+            language: 'zh-hans',
+            label: '简体中文',
+            format: 'vtt',
+          ),
+        );
+      },
+    );
+
+    test(
+      'falls back to language and label when format changes without matching different labels',
+      () {
+        final selection = SubtitleSelection();
+        final streamA = <Json>[
+          {
+            'url': 'https://a.example/zh.vtt',
+            'format': 'vtt',
+            'language': 'zh-Hans',
+            'label': '简体中文',
+          },
+        ];
+        final streamB = <Json>[
+          {
+            'url': 'https://b.example/zh-hant.vtt',
+            'format': 'vtt',
+            'language': 'zh-Hans',
+            'label': '繁体中文',
+          },
+          {
+            'url': 'https://b.example/zh.srt',
+            'format': 'srt',
+            'language': 'zh-Hans',
+            'label': '简体中文',
+          },
+        ];
+
+        selection.select(0, streamA);
+        expect(selection.resolveForSession(streamB), 1);
+        expect(selection.identity?.format, 'srt');
+      },
+    );
+
+    test(
+      'handles fewer tracks and out-of-range indices safely without RangeError',
+      () {
+        final selection = SubtitleSelection();
+        final streamA = <Json>[
+          {
+            'url': 'https://a.example/en.vtt',
+            'format': 'vtt',
+            'language': 'en',
+            'label': 'English',
+          },
+          {
+            'url': 'https://a.example/ja.vtt',
+            'format': 'vtt',
+            'language': 'ja',
+            'label': '日本語',
+          },
+          {
+            'url': 'https://a.example/zh.vtt',
+            'format': 'vtt',
+            'language': 'zh-Hans',
+            'label': '简体中文',
+          },
+        ];
+        final shorter = <Json>[
+          {
+            'url': 'https://b.example/en.vtt',
+            'format': 'vtt',
+            'language': 'en',
+            'label': 'English',
+            'default': true,
+          },
+        ];
+
+        expect(selection.select(2, streamA), 2);
+        expect(selection.selectedFor(shorter), -1);
+        expect(selection.resolveForSession(shorter), -1);
+        expect(selection.index, isNull);
+        expect(selection.identity, isNull);
+        // Must not silently jump to the fallback stream's default track.
+        expect(selection.selectedFor(shorter), -1);
+
+        // Out-of-bounds manual selection is clamped cleanly to off.
+        expect(selection.select(99, shorter), -1);
+        expect(selection.index, isNull);
+        expect(selection.select(-5, shorter), -1);
+        expect(selection.explicitOff, isTrue);
+      },
+    );
+
+    test('clears selection when previously chosen track disappears', () {
+      final selection = SubtitleSelection();
+      final streamA = <Json>[
+        {
+          'url': 'https://a.example/en.vtt',
+          'format': 'vtt',
+          'language': 'en',
+          'label': 'English',
+        },
+        {
+          'url': 'https://a.example/zh.vtt',
+          'format': 'vtt',
+          'language': 'zh-Hans',
+          'label': '简体中文',
+        },
+      ];
+      final streamB = <Json>[
+        {
+          'url': 'https://b.example/en.vtt',
+          'format': 'vtt',
+          'language': 'en',
+          'label': 'English',
+        },
+        {
+          'url': 'https://b.example/ja.vtt',
+          'format': 'vtt',
+          'language': 'ja',
+          'label': '日本語',
+        },
+      ];
+
+      selection.select(1, streamA);
+      expect(selection.resolveForSession(streamB), -1);
+      expect(selection.index, isNull);
+      expect(selection.identity, isNull);
+      expect(selection.selectedFor(streamB), -1);
+    });
+
+    test('keeps subtitles explicitly off across stream switches', () {
+      final selection = SubtitleSelection();
+      final streamA = <Json>[
+        {
+          'url': 'https://a.example/zh.vtt',
+          'format': 'vtt',
+          'language': 'zh-Hans',
+          'label': '简体中文',
+          'default': true,
+        },
+      ];
+      final streamB = <Json>[
+        {
+          'url': 'https://b.example/zh.vtt',
+          'format': 'vtt',
+          'language': 'zh-Hans',
+          'label': '简体中文',
+          'default': true,
+        },
+      ];
+
+      expect(selection.resolveForSession(streamA), 0);
+      expect(selection.select(-1, streamA), -1);
+      expect(selection.resolveForSession(streamB), -1);
+      expect(selection.selectedFor(streamB), -1);
+    });
+
+    test('anonymous track is not restored blindly by index on stream switch', () {
+      final selection = SubtitleSelection();
+      final streamA = <Json>[
+        {'url': 'https://a.example/0.vtt', 'format': 'vtt'},
+        {'url': 'https://a.example/1.vtt', 'format': 'vtt'},
+      ];
+      final streamB = <Json>[
+        {'url': 'https://b.example/0.vtt', 'format': 'vtt'},
+        {'url': 'https://b.example/1.vtt', 'format': 'vtt'},
+      ];
+
+      expect(selection.select(1, streamA), 1);
+      expect(selection.selectedFor(streamA), 1);
+      expect(selection.resolveForSession(streamB), -1);
+      expect(selection.index, isNull);
+    });
+
+    testWidgets(
+      'SubtitleSelector clamps out-of-range selectedSubtitle to off without crashing',
+      (tester) async {
+        final playback = _StubPlayback(
+          subtitles: const [
+            {
+              'url': 'https://example.com/en.vtt',
+              'format': 'vtt',
+              'language': 'en',
+              'label': 'English',
+            },
+          ],
+          selectedSubtitle: 3,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(home: Scaffold(body: SubtitleSelector(playback))),
+        );
+
+        final dropdown = tester.widget<DropdownButton<int>>(
+          find.byType(DropdownButton<int>),
+        );
+        expect(dropdown.value, -1);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+}
+
+class _StubPlayback extends Fake implements LocalPlayback {
+  _StubPlayback({
+    required this.subtitles,
+    required this.selectedSubtitle,
+  });
+
+  @override
+  final List<Json> subtitles;
+
+  @override
+  final int selectedSubtitle;
+
+  @override
+  Future<void> chooseSubtitle(int index) async {}
 }
