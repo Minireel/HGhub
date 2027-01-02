@@ -35,7 +35,7 @@ HGhub 是一款通过 JavaScript 插件连接不同内容来源的跨平台视�
 
 ## 开始使用
 
-Flutter 版目前提供源码预览。先按[平台说明](#平台支持)构建运行，再添加你自己的来源。**HGhub 不内置内容源，不分发第三方插件，也不提供官方源列表。** 使用本地片库无需注册 HGhub 账号。
+从 [Releases](https://github.com/Minireel/HGhub/releases) 下载 Flutter 预览版，或按[平台说明](#平台支持)构建运行，再添加你自己的来源。**HGhub 不内置内容源，不分发第三方插件，也不提供官方源列表。** 使用本地片库无需注册 HGhub 账号。
 
 1. 桌面点击拼图图标打开「插件中心」，手机进入「我的 → 插件管理」。
 2. 点击「添加」，选择本地文件、粘贴源码或输入插件及列表网址。确认安装并启用。
@@ -64,7 +64,7 @@ Flutter 版目前提供源码预览。先按[平台说明](#平台支持)构建�
 - macOS 安装 Xcode、CocoaPods，执行 `rustup target add aarch64-apple-darwin x86_64-apple-darwin` 和 `flutter build macos --release`。
 - iOS 在 Mac 上执行 `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios` 和 `flutter build ios --release --no-codesign`。设备安装需另行签名。
 - Windows 安装 Rust MSVC 工具链后，在本目录执行 `flutter run -d windows --release`。Windows 构建会自动编译并打包 HPP 宿主。运行 `flutter test` 可检查三种窗口尺寸下的导航和返回路径。
-- Android 连接设备后执行 `flutter run -d <设备编号>`。预览包名为 `com.hghub.flutter.preview`，构建依赖见[开发指南](docs/DEVELOPMENT.md)。
+- Android 连接设备后执行 `flutter run -d <设备编号>`。应用 ID 为 `com.hghub.flutter`，构建依赖见[开发指南](docs/DEVELOPMENT.md)。
 
 ### Linux 运行依赖
 
@@ -96,7 +96,7 @@ Windows 的插件、设置和进度保存在 `%LOCALAPPDATA%\HGhubFlutter\hpp`�
 
 | 组件 | 本分支版本 | 状态 |
 | --- | --- | --- |
-| [HGhub · Flutter](pubspec.yaml) | `0.1.0+1` | 五平台开发预览，使用 Flutter 和 media_kit |
+| [HGhub · Flutter](pubspec.yaml) | `0.1.0-preview+1` | 五平台开发预览，使用 Flutter 和 media_kit |
 | [HPP Core](rust/hpp/Cargo.toml) | `0.0.1` | 独立版本的 Rust 包 `hghub-hpp`，随客户端构建 |
 | [HPP 插件协议](docs/plugin-protocol/07-ecosystem.md) | `1.0.0-dev` | 1.0 开发中，插件声明 `meta.protocol: 1` |
 

@@ -17,10 +17,12 @@ class SettingsPage extends StatefulWidget {
     this.host,
     this.entries = const [],
     this.mobile = false,
+    this.replaceHost,
   });
   final Hpp? host;
   final List<Json> entries;
   final bool mobile;
+  final Future<void> Function(Future<void> Function())? replaceHost;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -68,9 +70,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> checkRelease() async {
     final current = Version.parse(appBuildName!);
-    final tagPattern = RegExp(
-      r'^flutter-((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$',
-    );
     final http = HttpClient()..connectionTimeout = const Duration(seconds: 10);
     Version? latest;
     try {
@@ -93,17 +92,16 @@ class _SettingsPageState extends State<SettingsPage> {
             .timeout(const Duration(seconds: 12));
         final releases = jsonDecode(body) as List;
         for (final entry in releases.cast<Json>()) {
-          if (entry['draft'] == true || entry['prerelease'] == true) continue;
-          final match = tagPattern.firstMatch(entry['tag_name'] as String);
-          if (match == null) continue;
-          final version = Version.parse(match[1]!);
-          if (latest == null || version > latest) latest = version;
+          final version = releaseVersion(entry, current);
+          if (version != null && (latest == null || version > latest)) {
+            latest = version;
+          }
         }
         if (releases.length < 100) break;
       }
       available = latest != null && latest > current ? latest : null;
       release = latest == null
-          ? '暂无 Flutter 版本'
+          ? '暂无可用版本'
           : available == null
           ? '已是最新版本'
           : '发现新版本 $available';
@@ -113,10 +111,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> openRelease() async {
-    final url = Uri.https(
-      'github.com',
-      '/Minireel/HGhub/releases/tag/flutter-$available',
-    );
+    final url = releaseUrl(available!);
     if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
       throw StateError('无法打开下载页面');
     }
@@ -374,6 +369,57 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> exportBackup() async {
+    final location = await getSaveLocation(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'HGhub 备份', extensions: ['zip']),
+      ],
+      suggestedName: 'hghub-backup.zip',
+      confirmButtonText: '导出',
+    );
+    if (location == null || !mounted) return;
+    await run(() async {
+      final directory = preferences.directory;
+      if (directory == null) throw StateError('应用数据目录尚未初始化');
+      await BackupService(directory).exportTo(File(location.path));
+    });
+    if (mounted && error == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('备份已导出')),
+      );
+    }
+  }
+
+  Future<void> importBackup() async {
+    final selected = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'HGhub 备份', extensions: ['zip']),
+      ],
+      confirmButtonText: '导入',
+    );
+    if (selected == null || !mounted) return;
+    await run(() async {
+      final directory = preferences.directory;
+      if (directory == null) throw StateError('应用数据目录尚未初始化');
+      Future<void> operation() async {
+        await BackupService(directory).importFrom(File(selected.path));
+        preferences.open(directory);
+      }
+      if (widget.replaceHost case final replace?) {
+        await replace(operation);
+      } else {
+        await operation();
+      }
+      usage = null;
+      resolvers = null;
+    });
+    if (mounted && error == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('备份已导入')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: preferences,
@@ -516,6 +562,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 '${resolvers!.length} 个站点',
                 resolvers!.isEmpty || busy ? null : resolverDialog,
               ),
+            link('导出备份', 'ZIP', busy ? null : exportBackup),
+            link('导入备份', 'ZIP', busy ? null : importBackup),
           ]),
       ];
       final second = [
@@ -579,7 +627,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ]),
         ],
         group(LucideIcons.info, '关于', [
-          link('HGhub', 'Flutter · $appBuildName', null),
+          link('HGhub', '$appBuildName', null),
           link('应用更新', release, busy ? null : () => run(checkRelease)),
           if (available != null)
             link(

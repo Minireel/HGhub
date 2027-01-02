@@ -15,6 +15,7 @@ import 'package:xml/xml.dart';
 
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter/services.dart';
+import 'package:file_selector/file_selector.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:hpp_flutter/hpp_flutter.dart';
@@ -24,7 +25,9 @@ import 'package:prism_ui/liquid_glass.dart';
 import 'package:pub_semver/pub_semver.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'app_updates.dart';
 import 'preferences.dart';
+import 'backup.dart';
 import 'skeleton.dart';
 import 'browse_scroll.dart';
 import 'ui/ui.dart';
@@ -409,6 +412,22 @@ class _PreviewState extends State<Preview>
     }
   }
 
+  Future<void> replaceHost(Future<void> Function() operation) async {
+    _tick?.cancel();
+    final old = host;
+    if (session case final current?) {
+      await current.close();
+    }
+    session = null;
+    old?.dispose();
+    if (mounted) setState(() => host = null);
+    try {
+      await operation();
+    } finally {
+      if (mounted) await startHost();
+    }
+  }
+
   void watch(PlaybackSession value) => setState(() => session = value);
   Future<void> groupsChanged() async {
     final plugins = await host!.list();
@@ -601,6 +620,7 @@ class _PreviewState extends State<Preview>
                                             manage: () => go(3),
                                             playing:
                                                 page != 4 || session != null,
+                                            replaceHost: replaceHost,
                                           )
                                         else
                                           HppWorkspace(

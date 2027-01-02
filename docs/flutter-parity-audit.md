@@ -66,7 +66,7 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 | 表单、认证、网页登录 | `PluginForms.tsx` 及两端原生实现 | `form.actions/submit`、认证、可选 WebLoginProvider | 有表单，检测 WebView2 后注入 | 有表单，API 28+ 且支持 `GET_COOKIE_INFO` 时注入 | 用户已在 Windows 和 Android 验证真实 HTTP 网页登录。Android 通过 JNI 桥接独立登录进程，重启后的会话恢复待验。 |
 | 自检、日志、缓存管理 | 有日志，主线无本分支新增的三个维护命令 | 本分支增加 `plugin.selfTest/storage.usage/cache.clear` | 有入口 | 共用入口 | `plugin_tools.dart`、`lib/settings.dart`、`rust/hpp/src/maintenance.rs`。Flutter 有独立自检和本地用量/清理能力。P2 回归导出路径和活跃媒体清理边界。 |
 | 网络、代理和资源 | `ProxySettings.tsx` 和媒体会话 | 系统/自定义代理、严格策略、缓存、请求头与归属、Range | 设置、探测、会话代理 | 同左 | `lib/settings.dart`、`media_results.dart`、`rust/hpp/src/network*.rs`、`media.rs`。P1 验证带头图片、Cookie、代理切换、取消后迟到响应和 64 会话上限。 |
-| 设置与应用更新 | `ApplicationSettings.tsx` 比较版本及打开发布页 | 应用版本不属插件协议 | 检查 Flutter 正式发布 | 同左 | `lib/settings.dart:checkRelease` 仅比较已发布的 `flutter-x.x.x` 标签，发现新版可打开发布页。待首轮标签发布后验证。与插件更新、内容追更分离。 |
+| 设置与应用更新 | `ApplicationSettings.tsx` 比较版本及打开发布页 | 应用版本不属插件协议 | 按版本通道检查更新 | 同左 | `lib/settings.dart:checkRelease` 比较已发布的 `vX.Y.Z` 标签，预览版也检查 `-preview` 和 `-preview.N`，发现新版可打开发布页。待首轮标签发布后验证。与插件更新、内容追更分离。 |
 | 快捷键和原生交互 | 原客户端有桌面窗口及手机全屏适配 | 宿主职责 | Esc、F11、空格、M、F、左右快进退、首页上下键、迷你窗和置顶 | 系统返回、旋转、清屏、全屏上下滑切集 | `lib/main.dart`、`lib/home.dart`、`lib/player.dart`、`lib/mobile_player.dart`、`windows/runner/`、`android/app/src/main/`。P1 回归焦点、窗口恢复、系统栏、后台和真机手势。 |
 | 其他平台 | 主线另有平台构建 | 需各平台宿主、媒体声明和登录适配 | 不代验 | 不代验 | 平台优先。`lib/main.dart` 已为五端创建真实宿主。Linux 外部初测未反馈明显功能问题，干净环境需补 VA-API Wayland 运行库。macOS 与 iOS 的构建和播放结果见下方平台验收。 |
 
@@ -193,7 +193,7 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 ### 发布验收
 
 - [x] Flutter 应用更新检查与标签发布工作流已接入。
-- [ ] 首次推送 `flutter-x.x.x` 后核对七个制品、签名和校验文件，验证旧版提示更新、同版不提示及下载跳转。
+- [ ] 首次推送 `v0.1.0-preview` 后核对七个制品、签名和校验文件，验证旧版提示更新、同版不提示及下载跳转。
 
 ### 首个版本上线前
 
@@ -203,15 +203,15 @@ Tauri 文件名默认相对于 `main:src/plugins/`。Flutter 页面文件名默�
 - [x] 选中一组后，只有组内启用插件生效。切换组时，首页、分类、搜索、换源和解析器选择同步更新。Core 取消离组调用并释放相关媒体、预加载和图片会话，丢弃迟到结果，保留配置、Cookie 和登录存储。两组共有插件不重启，原有手动停用状态不变。
 - [x] 用真实 QuickJS 与本地 HTTP 自动验证「学习 → 娱乐 → 学习」、设置和登录保留、重开恢复、空组、共享插件、保存失败、慢搜索与解析取消、解析器路由及旧资源失效，见 rust/hpp/tests/groups.rs。4 项 Flutter 组件测试覆盖两种布局的组管理、保存错误及首页和分类刷新。
 
-- [ ] 插件组真实设备交互与真实来源往返切换验收。
+- [x] 插件组真实设备交互与真实来源往返切换验收。
 
 公开协议、实现状态及开发测试资料已同步，文档本地构建和链接、下载包检查通过。按用户决定暂不修改 Pages 环境分支规则，Pages 未发布，待 Flutter 分支切为 main 后处理。
 
 
 ### 分支切换前
 为tauri分支，添加数据导入导出按钮。并推送一个tauri2分支最终版本。
-为flutter分支，添加数据导入导出按钮。
-导出物为zip文件，包含插件、历史、收藏、偏好设置等数据，不包含插件登陆、cookes等。
+- [x] Flutter 分支添加数据导入导出按钮。
+- [x] Flutter 备份使用 ZIP，包含插件、历史、收藏和 Flutter 格式偏好，不包含插件登录、Cookie、插件 storage 和缓存。
 必须完成此任务与相关release发布，才能切换flutter版本为main分支！
 
 数据结构与首版备份边界见[Flutter 与 Tauri 用户数据备份兼容性](flutter-tauri-backup-compatibility.md)。

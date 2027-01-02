@@ -3,7 +3,9 @@ name: Flutter release
 on:
   push:
     tags:
-      - 'flutter-[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-preview'
+      - 'v[0-9]+.[0-9]+.[0-9]+-preview.[0-9]+'
 
 permissions:
   contents: read
@@ -20,11 +22,11 @@ jobs:
       - id: tag
         shell: bash
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^flutter-(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Expected flutter-x.x.x"
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-preview(\.[1-9][0-9]*)?)?$ ]]; then
+            echo "::error::Expected vX.Y.Z, vX.Y.Z-preview or vX.Y.Z-preview.N"
             exit 1
           fi
-          echo "name=${GITHUB_REF_NAME#flutter-}" >> "$GITHUB_OUTPUT"
+          echo "name=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
   build:
     needs: version
@@ -179,7 +181,7 @@ jobs:
           pattern: flutter-*
           merge-multiple: true
           path: artifacts
-      - name: Publish Flutter release without changing the main channel
+      - name: Publish HGhub release
         working-directory: artifacts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -194,12 +196,35 @@ jobs:
           )
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS.txt
-          cat > "$RUNNER_TEMP/notes.md" <<'EOF'
+          notes="$RUNNER_TEMP/notes.md"
+          flags=(--latest)
+          if [[ "$GITHUB_REF_NAME" == *-preview* ]]; then
+            flags=(--prerelease --latest=false)
+            echo '这是 HGhub 的预览版，欢迎通过 Issues 反馈体验和问题。' > "$notes"
+            echo >> "$notes"
+          fi
+          if [[ "$GITHUB_REF_NAME" == v0.1.0-preview ]]; then
+            cat >> "$notes" <<'EOF'
+          ## 首个 Flutter 预览版
+
+          本次重写了桌面和移动端界面与播放器，支持插件分组、片源切换和本地播放。应用不内置内容源。Linux 本次提供源码构建。
+
+          ### 从 Tauri 迁移
+
+          1. 在 [v0.0.13](https://github.com/Minireel/HGhub/releases/tag/v0.0.13) 的「设置 → 本地数据」中导出 ZIP 备份。
+          2. 在新版「设置 → 本地数据 → 导入备份」中选择 ZIP，核对插件、收藏、观看历史和进度。登录态、Cookie 和插件私有存储不随备份迁移，请按需重新登录。
+          3. Android 新旧两版可以并装，应用名均为 HGhub。建议确认迁移完成后再移除旧版。
+
+          EOF
+          fi
+          cat >> "$notes" <<'EOF'
+          ## 下载与安装
+
           - Windows x64 可选 Setup 安装包或 Portable 免安装压缩包。请完整解压后运行 hghub.exe。
           - macOS 通用 ZIP 支持 Apple Silicon 和 Intel，未公证。
           - iOS ARM64 提供未签名 IPA，安装前需要自行签名。
           - Android 提供按 ABI 签名的 APK，多数手机请选择 arm64-v8a。
           EOF
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false \
-            --title "HGhub Flutter ${GITHUB_REF_NAME#flutter-}" \
-            --notes-file "$RUNNER_TEMP/notes.md" "${files[@]}" SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" \
+            --title "HGhub $GITHUB_REF_NAME" \
+            --notes-file "$notes" "${files[@]}" SHA256SUMS.txt

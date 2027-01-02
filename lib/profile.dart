@@ -10,6 +10,7 @@ class Profile extends StatefulWidget {
     required this.playing,
     this.compact = false,
     this.manage,
+    this.replaceHost,
   });
   final Hpp host;
   final double rail;
@@ -18,6 +19,7 @@ class Profile extends StatefulWidget {
   final bool playing;
   final bool compact;
   final VoidCallback? manage;
+  final Future<void> Function(Future<void> Function())? replaceHost;
   @override
   State<Profile> createState() => _ProfileState();
 }
@@ -671,7 +673,12 @@ class _ProfileState extends State<Profile> {
               child: KeyedSubtree(
                 key: ValueKey(page),
                 child: page == 3
-                    ? SettingsPage(host: widget.host, entries: items, mobile: true)
+                    ? SettingsPage(
+                        host: widget.host,
+                        entries: items,
+                        mobile: true,
+                        replaceHost: widget.replaceHost,
+                      )
                     : page == 4
                     ? cloud()
                     : library(shade),
@@ -750,7 +757,11 @@ class _ProfileState extends State<Profile> {
             ),
             clipBehavior: Clip.antiAlias,
             child: page == 3
-                ? SettingsPage(host: widget.host, entries: visible)
+                ? SettingsPage(
+                    host: widget.host,
+                    entries: visible,
+                    replaceHost: widget.replaceHost,
+                  )
                 : Padding(
                     padding: const EdgeInsets.all(28),
                     child: page == 4 ? cloud() : library(shade),

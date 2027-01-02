@@ -81,6 +81,18 @@ class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
     }
   }
 
+  Future<void> replaceHost(Future<void> Function() operation) async {
+    _tick?.cancel();
+    final old = host;
+    old?.dispose();
+    if (mounted) setState(() => host = null);
+    try {
+      await operation();
+    } finally {
+      if (mounted) await startHost();
+    }
+  }
+
   List<Plugin> ordered(List<Plugin> plugins) {
     final remaining = {for (final p in plugins) p.id: p};
     return [
@@ -422,6 +434,7 @@ class _MobilePreviewState extends State<MobilePreview> with _PluginUpdates {
               play: watchSession,
               playing: false,
               manage: () => go(2),
+              replaceHost: replaceHost,
             ),
             _ =>
               selected == null

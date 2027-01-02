@@ -142,8 +142,10 @@ app/tauri-local-preferences.json   # 仅 Tauri 生成，Flutter 导入时忽略
 
 1. 先校验 ZIP、清单版本、路径和每个 JSON 文件，拒绝路径穿越、重复条目和未知的必需字段。
 2. 先写入临时目录并完成校验，再以原子方式替换允许迁移的文件。失败时保留原数据。
-3. 插件源码通过 HPP 现有安装和校验路径处理，不直接信任 ZIP 中的目录名。
+3. 插件源码写入 HPP 的安装目录结构，目录名必须经过路径和插件 ID 校验，重新打开宿主后由 HPP 重新读取和校验，不直接信任 ZIP 中的目录名。
 4. 片库、进度和来源关联保留原始插件 ID。目标端没有对应插件时可以保留记录，但界面应显示来源不可用。
 5. Tauri 与 Flutter 的应用偏好按白名单字段互相映射，无法映射的字段忽略，不把平台枚举值直接写入另一端。
+
+Flutter 导入 `sourcePlatform: "tauri"` 的备份时，会把 Tauri 导出的空 `searchIds` 还原为 Flutter 的“全部来源”状态；`app/sources.json` 缺少 `order` 时按空顺序处理。这样可以兼容 Tauri 当前导出中省略或使用空数组表示默认状态的情况。
 
 首版先保证 Flutter 导出和导入闭环。Tauri 侧必须能够读取 Flutter 备份，并在导出时生成同样的 `app/preferences.json` 与 `app/sources.json`。Flutter 不承诺导入 Tauri 私有偏好，平台差异只存在于 Tauri 的应用偏好映射层。

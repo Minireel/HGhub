@@ -1,7 +1,7 @@
 name: hghub
 description: "HGhub Flutter client"
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.0-preview+1
 
 environment:
   sdk: ^3.13.5
@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  archive: ^4.8.3
   media_kit:
     git:
       url: https://github.com/Predidit/media-kit.git

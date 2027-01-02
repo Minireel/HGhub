@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.hghub" "\0"
-            VALUE "FileDescription", "hghub" "\0"
+            VALUE "FileDescription", "HGhub" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "hghub" "\0"
+            VALUE "InternalName", "HGhub" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.hghub. All rights reserved." "\0"
             VALUE "OriginalFilename", "hghub.exe" "\0"
-            VALUE "ProductName", "hghub" "\0"
+            VALUE "ProductName", "HGhub" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

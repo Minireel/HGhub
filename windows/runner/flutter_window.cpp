@@ -68,7 +68,7 @@ bool FlutterWindow::OnCreate() {
       }
       return;
     }
-    constexpr auto key = L"Software\\HGhub\\FlutterPreview";
+    constexpr auto key = L"Software\\HGhub\\Flutter";
     if (name == "readDark" || name == "dark") {
       DWORD value = 0;
       LSTATUS status;

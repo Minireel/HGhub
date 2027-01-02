@@ -3,11 +3,11 @@
 
 [Setup]
 AppId=com.hghub.flutter
-AppName=HGhub Flutter
+AppName=HGhub
 AppVersion={#Version}
 AppPublisher=HGhub
 AppPublisherURL=https://github.com/Minireel/HGhub
-DefaultDirName={localappdata}\Programs\HGhub Flutter
+DefaultDirName={localappdata}\Programs\HGhub
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -15,7 +15,7 @@ DisableProgramGroupPage=yes
 SetupIconFile=runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\hghub.exe
 OutputDir=..\artifacts
-OutputBaseFilename=HGhub_flutter-{#Version}_windows-x64-setup
+OutputBaseFilename=HGhub_v{#Version}_windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -28,8 +28,8 @@ Source: "..\{#Bundle}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Icons]
-Name: "{autoprograms}\HGhub Flutter"; Filename: "{app}\hghub.exe"
-Name: "{autodesktop}\HGhub Flutter"; Filename: "{app}\hghub.exe"; Tasks: desktopicon
+Name: "{autoprograms}\HGhub"; Filename: "{app}\hghub.exe"
+Name: "{autodesktop}\HGhub"; Filename: "{app}\hghub.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\hghub.exe"; Description: "{cm:LaunchProgram,HGhub Flutter}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\hghub.exe"; Description: "{cm:LaunchProgram,HGhub}"; Flags: nowait postinstall skipifsilent

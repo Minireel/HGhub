@@ -10,10 +10,10 @@ if [[ "$1" == ios ]]; then
   device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys;print(next(d["udid"] for group in json.load(sys.stdin)["devices"].values() for d in group if d["name"].startswith("iPhone")))')
   xcrun simctl bootstatus "$device" -b
   xcrun simctl install "$device" build/ios/iphonesimulator/Runner.app
-  container=$(xcrun simctl get_app_container "$device" com.hghub.flutter.hghub data)
+  container=$(xcrun simctl get_app_container "$device" com.hghub.flutter data)
   result="$container/tmp/hghub-smoke.log"
   rm -f "$result"
-  xcrun simctl launch --console "$device" com.hghub.flutter.hghub >"$log" 2>&1 &
+  xcrun simctl launch --console "$device" com.hghub.flutter >"$log" 2>&1 &
 else
   flutter build macos --release "${args[@]}"
   build/macos/Build/Products/Release/HGhub.app/Contents/MacOS/HGhub >"$log" 2>&1 &

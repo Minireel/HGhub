@@ -7,6 +7,7 @@ final preferences = Preferences();
 
 class Preferences extends ChangeNotifier {
   File? _file;
+  String? get directory => _file?.parent.path;
   File? get sourcesFile =>
       _file == null ? null : File('${_file!.parent.path}/sources.json');
   Map<String, dynamic> _data = {};
