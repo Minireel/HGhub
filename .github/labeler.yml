@@ -1,0 +1,43 @@
+hpp:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '{src-tauri/crates,rust}/hpp/**'
+          - '{src-tauri,rust}/vendor/rquickjs-sys/**'
+          - 'src-tauri/src/plugins.rs'
+          - 'src/plugins/{client,protocol,mockHost}.ts'
+          - 'packages/hpp_flutter/**'
+          - 'tools/plugin-dev/**'
+          - 'docs/plugin-protocol/**'
+          - 'examples/plugin-*.js'
+
+network:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '{src-tauri/crates,rust}/hpp/src/{network,network_policy,proxy}.rs'
+          - '{src-tauri/crates,rust}/hpp/src/network/**'
+          - 'src-tauri/src/network_policy.rs'
+          - 'src/plugins/ProxySettings.tsx'
+
+player:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/components/{PlayerControls,VideoSurface,PlaybackLock}.tsx'
+          - 'src/plugins/{ContentPlayer,PluginPlayer,PluginMediaDetail,ExternalPlayback}.tsx'
+          - 'src/plugins/{mediaCapabilities,nextEpisode,pip,playback*,progressReporter}.ts'
+          - 'lib/{player,mobile_player,episode_slide}.dart'
+          - 'lib/playback/**'
+          - 'lib/features/hpp/{live,subtitle_selector,source_switch}.dart'
+          - 'test/{playback_session,episode_slide}_test.dart'
+          - 'tests/{playback-*,next-episode}.test.ts'
+
+ui:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'src/**/*.css'
+          - 'src/{pages,components,plugins}/**/*.tsx'
+          - 'lib/*.dart'
+          - 'lib/features/hpp/*.dart'
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ['**/*.md', 'docs/**', 'tools/docs/**']
