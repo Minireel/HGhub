@@ -55,6 +55,8 @@ export default forwardRef<VideoHandle, Props>(function VideoSurface(props, forwa
       }
       return;
     }
+    // Hls.js is already loading; calling startLoad again restarts the request on every seek.
+    if(engine.loadingEnabled&&!st.stopped)return;
     st.stopped=false;
     engine.startLoad(pos);
   };
